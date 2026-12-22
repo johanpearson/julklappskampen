@@ -3,13 +3,15 @@ import { Game, HOST, type Deps, type GameState, type Settings } from '../game/st
 import { viewFor } from '../game/view';
 import { allIds, getQuestion } from '../questions/bank';
 import { selectIds } from '../questions/select';
-import { DEAD_MS, PING_MS, peerId, peerOptions, randomCode, randomToken, type ToGuest, type ToHost } from './protocol';
+import { DEAD_MS, DEAD_RELAY_MS, PING_MS, peerId, peerOptions, randomCode, randomToken, type ToGuest, type ToHost } from './protocol';
 import { BROKERS, Relay, type Channel } from './relay';
 import { Session } from './session';
 import { drop, load, save } from './storage';
 
-interface Snapshot { state: GameState; token: string; seats: Record<string, string> }
-interface Link { conn: Channel; /** Gästens adress när den går via servern. */ relay?: string; id: string | null; heard: number }
+interface Snapshot { state: GameState; token: string; seats: Record<string, string>; via?: Via[] }
+/** Gäst som går via server: vilken server, gästens adress där och spelarens id. */
+type Via = [broker: number, from: string, id: string];
+interface Link { conn: Channel; /** Gästens adress när den går via servern. */ relay?: string; broker?: number; timer?: number; acked?: number; id: string | null; heard: number }
 
 const MAX_AGE = 12 * 3600 * 1000;
 
@@ -40,7 +42,7 @@ export class HostSession extends Session {
   private relays: Relay[] = [];
   private relayCode = '';
 
-  private constructor(private game: Game, private token: string, private seats: Record<string, string>) {
+  private constructor(private game: Game, private token: string, private seats: Record<string, string>, private restore: Via[] = []) {
     super();
     this.timers.push(window.setInterval(() => this.tick(), 200), window.setInterval(() => this.ping(), PING_MS));
     document.addEventListener('visibilitychange', this.wake);
@@ -57,7 +59,7 @@ export class HostSession extends Session {
   static resume(snap: Snapshot) {
     const game = new Game(snap.state, deps);
     game.resume(Date.now());
-    const s = new HostSession(game, snap.token, snap.seats);
+    const s = new HostSession(game, snap.token, snap.seats, snap.via);
     s.everOnline = true;
     return s;
   }
@@ -103,16 +105,34 @@ export class HostSession extends Session {
 
   private store() {
     this.game.state.touched = Date.now();
-    save('host2', { state: this.game.state, token: this.token, seats: this.seats } satisfies Snapshot);
+    const via = this.restore.length ? this.restore : [...this.links].flatMap((l): Via[] => (l.relay && l.id ? [[l.broker!, l.relay, l.id]] : []));
+    save('host2', { via, state: this.game.state, token: this.token, seats: this.seats } satisfies Snapshot);
   }
 
   private changed() {
     this.store();
-    const now = Date.now();
     // Även spelledarens egen skärm ritas från den filtrerade vyn.
-    this.view = viewFor(this.game, HOST, now);
-    for (const l of this.links) if (l.id) this.post(l, { t: 'view', view: viewFor(this.game, l.id, now) });
+    this.view = viewFor(this.game, HOST, Date.now());
+    this.rev++;
+    for (const l of this.links) this.sendView(l);
     this.emit();
+  }
+
+  /** Börjar på klockan så att numren fortsätter stiga efter en omladdning. */
+  private rev = Date.now();
+  private sendView(l: Link) {
+    const send = () => { l.timer = undefined; if (l.id) this.post(l, { t: 'view', view: viewFor(this.game, l.id, Date.now()), rev: this.rev }); };
+    if (!l.relay) return send();
+    const sendUntilAcked = () => {
+      send();
+      l.timer = window.setTimeout(() => {
+        l.timer = undefined;
+        if (this.links.has(l) && l.id && (l.acked ?? 0) < this.rev) this.sendView(l);
+      }, 1500);
+    };
+    // Publika servrar tål inte skurar: samla ihop ändringar som kommer tätt.
+    clearTimeout(l.timer);
+    l.timer = window.setTimeout(sendUntilAcked, 250);
   }
 
   private tick() {
@@ -137,7 +157,7 @@ export class HostSession extends Session {
     this.beat++;
     let changed = false;
     for (const l of [...this.links]) {
-      if (now - l.heard > DEAD_MS) { this.unlink(l); changed = true; } else if (!l.relay || this.beat % 2) this.post(l, { t: 'ping' });
+      if (now - l.heard > (l.relay ? DEAD_RELAY_MS : DEAD_MS)) { this.unlink(l); changed = true; } else if (!l.relay || this.beat % 2) this.post(l, { t: 'ping', rev: this.rev });
     }
     const live = new Set([...this.links].map((l) => l.id));
     for (const p of this.game.state.players) if (this.game.setConnected(p.id, live.has(p.id) || p.id === HOST, now)) changed = true;
@@ -168,12 +188,13 @@ export class HostSession extends Session {
     if (this.relayCode === code) return;
     this.relayCode = code;
     this.relays.forEach((r) => r.close());
-    this.relays = BROKERS.map((url) => {
+    this.relays = BROKERS.map((url, broker) => {
       const relay: Relay = new Relay(url, code, 'host', (from, m) => {
         let link = [...this.links].find((l) => l.relay === from);
         if (!link) {
-          if ((m as ToHost).t !== 'hello') return;
-          link = { conn: relay.channel(from), relay: from, id: null, heard: 0 };
+          const { t } = m as ToHost;
+          if (t !== 'hello') { if (t !== 'bye') relay.channel(from).send({ t: t === 'probe' ? 'here' : 'who' }); return; }
+          link = { conn: relay.channel(from), relay: from, broker, id: null, heard: 0 };
           this.links.add(link);
         }
         this.receive(link, m as ToHost);
@@ -184,6 +205,14 @@ export class HostSession extends Session {
       });
       return relay;
     });
+    // Efter omladdning: gäster som gick via server får läget direkt, utan att behöva höra av sig först.
+    for (const [broker, from, id] of this.restore) {
+      if (this.relays[broker] && this.game.player(id)) {
+        this.links.add({ conn: this.relays[broker].channel(from), relay: from, broker, id, heard: Date.now() });
+        this.game.setConnected(id, true, Date.now());
+      }
+    }
+    this.restore = [];
   }
 
   private lost() {
@@ -255,6 +284,8 @@ export class HostSession extends Session {
     link.heard = Date.now();
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') this.hello(link, m);
+    else if (m.t === 'sync') this.sendView(link);
+    else if (m.t === 'ack') link.acked = Number(m.rev) || 0;
     else if (m.t === 'bye') { const id = link.id; this.unlink(link); if (id && this.game.state.phase === 'lobby') this.remove(id); }
     else if (m.t === 'picked') { if (link.id && this.game.state.order.slice(-1)[0]?.id === link.id) this.next('pick', m.serial); }
     else if (!link.id || (m.t !== 'draft' && m.t !== 'lock')) return;

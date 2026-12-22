@@ -6,18 +6,30 @@ export type ToHost =
   | { t: 'draft' | 'lock'; serial: number; value: number | null }
   /** Vinnaren har valt sin klapp. */
   | { t: 'picked'; serial: number }
+  /** Via server: finns spelledaren här? */
+  | { t: 'probe' }
+  /** En vy har försvunnit på vägen, skicka den igen. */
+  | { t: 'sync' }
+  /** Kvitto på en vy som kom via server. */
+  | { t: 'ack'; rev: number }
   | { t: 'bye' }
   | { t: 'ping' };
 
 export type ToGuest =
-  | { t: 'view'; view: View }
+  | { t: 'view'; view: View; rev: number }
   /** Namnet tillhör någon som tappat kontakten. Är det samma person? */
   | { t: 'ask'; name: string }
   | { t: 'no'; reason: 'full' | 'late' | 'kicked' | 'ended' }
-  | { t: 'ping' };
+  | { t: 'here' }
+  /** Spelledaren har laddat om och känner inte igen avsändaren. */
+  | { t: 'who' }
+  /** `rev` är numret på den senaste vyn, så att gästen märker om den missat något. */
+  | { t: 'ping'; rev: number };
 
 export const PING_MS = 2000;
 export const DEAD_MS = 7000;
+/** Via server är livstecknen glesare och kan försvinna, så där har vi mer tålamod. */
+export const DEAD_RELAY_MS = 14000;
 
 /** Utan vokaler och utan tecken som är lätta att blanda ihop. */
 const ALPHABET = 'BCDFGHJKLMNPRSTVXZ';

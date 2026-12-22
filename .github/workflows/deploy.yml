@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env: { VITE_BUILD: '${{ github.sha }}' }
       - uses: actions/upload-pages-artifact@v4
         with: { path: dist }
 
@@ -57,3 +58,4 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test -c playwright.live.config.ts
+        env: { BUILD_MARK: '${{ github.sha }}' }

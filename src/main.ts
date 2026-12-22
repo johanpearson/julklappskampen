@@ -23,6 +23,7 @@ import { revealScreen } from './ui/reveal';
 import type { Ctx, Screen } from './ui/screen';
 import { startScreen } from './ui/start';
 
+document.documentElement.dataset.build = import.meta.env.VITE_BUILD ?? 'lokal';
 const root = document.getElementById('app')!;
 const toast = h('div', { class: 'toast', role: 'status', hidden: true });
 const practiceMark = h('div', { class: 'practice-mark', hidden: true }, 'Provläge: låtsasfrågor');

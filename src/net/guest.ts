@@ -1,5 +1,5 @@
 import { Peer } from 'peerjs';
-import { DEAD_MS, PING_MS, peerId, peerOptions, randomToken, type ToGuest, type ToHost } from './protocol';
+import { DEAD_MS, DEAD_RELAY_MS, PING_MS, peerId, peerOptions, randomToken, type ToGuest, type ToHost } from './protocol';
 import { BROKERS, DIRECT_MS, Relay, type Channel } from './relay';
 import { Session } from './session';
 import { drop, load, save } from './storage';
@@ -25,8 +25,10 @@ export class GuestSession extends Session {
   private alive = false;
   /** Direktkontakt gick inte: använd reservvägen med en gång nästa gång också. */
   private viaServer = false;
-  private relay: Relay | null = null;
-  private broker = 0;
+  private relays: { relay: Relay; channel: Channel }[] = [];
+  private rev = 0;
+  private lockedAt = 0;
+  private probedAt = 0;
   /** PeerJS-servern känner inte till rummet. */
   private noRoom = false;
   private directTimer = 0;
@@ -58,6 +60,7 @@ export class GuestSession extends Session {
   private answer(t: 'draft' | 'lock', value: number | null) {
     if (this.view?.phase !== 'question') return;
     this.pending = { t, serial: this.view.serial, value };
+    this.lockedAt = Date.now();
     this.send(this.pending);
   }
 
@@ -81,14 +84,15 @@ export class GuestSession extends Session {
     document.removeEventListener('visibilitychange', this.wake);
     window.removeEventListener('online', this.wake);
     clearTimeout(this.directTimer);
-    const p = this.peer, r = this.relay;
-    window.setTimeout(() => { p?.destroy(); r?.close(); }, 300);
+    const p = this.peer, rs = this.relays;
+    window.setTimeout(() => { p?.destroy(); rs.forEach((r) => r.relay.close()); }, 300);
   }
 
   private fail(text: string) { this.stop(); this.setStatus({ kind: 'fatal', text }); }
 
   private send(m: ToHost) { if (this.conn?.open) try { this.conn.send(m); } catch { /* check() återansluter */ } }
-  private hello() { this.send({ t: 'hello', token: this.seat.token, name: this.seat.name, mine: this.mine }); }
+  private helloAt = 0;
+  private hello() { this.helloAt = Date.now(); this.send({ t: 'hello', token: this.seat.token, name: this.seat.name, mine: this.mine }); }
 
   private wake = () => {
     if (document.visibilityState !== 'visible') return;
@@ -103,12 +107,22 @@ export class GuestSession extends Session {
     if (this.conn?.open) {
       if (now - this.lastPing > (this.viaServer ? 2 : 1) * PING_MS) { this.lastPing = now; this.send({ t: 'ping' }); }
       // Tyst för länge, eller öppen kanal men ingen vy: börja om.
-      const stuck = (this.status.kind === 'connecting' || this.status.kind === 'lost') && now - this.attemptAt > 6000;
-      if (!this.joined && !this.alive && this.noRoom && this.relay?.open && now - this.attemptAt > 4000) {
-        this.fail(`Hittar inget spel med koden ${this.code}. Kontrollera koden och att spelledarens mobil är upplåst.`);
-      } else if (now - this.heard > DEAD_MS || stuck) this.again(0);
-    } else if (now >= this.retryAt) this.connect();
-    else if (now - this.attemptAt > 12000) {
+      const waiting = this.status.kind === 'connecting' || this.status.kind === 'lost';
+      const stuck = waiting && now - this.attemptAt > (this.viaServer ? 9000 : 6000);
+      if (waiting && this.viaServer && now - this.helloAt > 1800) this.hello();
+      // Via server kan ett meddelande försvinna: skicka om tills spelledaren har låst gissningen.
+      if (this.viaServer && this.pending?.t === 'lock' && now - this.lockedAt > 1500) { this.lockedAt = now; this.send(this.pending); }
+      if (now - this.heard > (this.viaServer ? DEAD_RELAY_MS : DEAD_MS) || stuck) this.again(0);
+      return;
+    }
+    if (this.relays.length && now - this.probedAt > 1500) {
+      this.probedAt = now;
+      for (const r of this.relays) r.channel.send({ t: 'probe' });
+    }
+    if (now >= this.retryAt) this.connect();
+    else if (!this.joined && this.noRoom && this.relays.some((r) => r.relay.open) && now - this.attemptAt > 8000) {
+      this.fail(`Hittar inget spel med koden ${this.code}. Kontrollera koden och att spelledarens mobil är upplåst.`);
+    } else if (now - this.attemptAt > 12000) {
       this.again(0);
     }
   }
@@ -116,11 +130,7 @@ export class GuestSession extends Session {
   /** Släpper allt och försöker igen om en stund. */
   private again(delay: number) {
     if (this.closed) return;
-    if (this.relay && !this.alive) {
-      // Fick inget svar där: prova nästa server, och till slut direktkontakt igen.
-      this.broker = (this.broker + 1) % BROKERS.length;
-      if (this.broker === 0) this.viaServer = false;
-    }
+    if (!this.alive) this.viaServer = false; // prova direkt igen
     this.reset();
     if (!this.joined && this.attempt >= 3) return this.fail('Det gick inte att nå spelledarens mobil. Ladda om sidan på båda mobilerna, eller byt nätverk.');
     this.retryAt = Date.now() + delay;
@@ -130,8 +140,9 @@ export class GuestSession extends Session {
   private reset() {
     clearTimeout(this.directTimer);
     this.peer?.destroy();
-    this.relay?.close();
-    this.conn = this.peer = this.relay = null;
+    this.relays.forEach((r) => r.relay.close());
+    this.relays = [];
+    this.conn = this.peer = null;
     this.alive = this.noRoom = false;
   }
 
@@ -153,20 +164,26 @@ export class GuestSession extends Session {
     this.hello();
   }
 
+  /** Frågar efter spelledaren på alla servrar och använder den som svarar först. */
   private connectRelay() {
-    if (this.relay || this.alive || this.conn) return;
-    const relay = new Relay(BROKERS[this.broker], this.code, 'guest', (from, m) => {
-      if (this.relay !== relay || from !== 'host' || this.conn !== channel) return;
-      this.viaServer = true;
-      this.receive(m as ToGuest);
-    }, () => {
-      if (this.relay !== relay) return;
-      if (!this.conn) this.use(channel);
-      // Servern kom tillbaka efter ett kort avbrott: be om läget igen.
-      else if (this.conn === channel) this.hello();
+    if (this.relays.length || this.alive || this.conn) return;
+    this.relays = BROKERS.map((url) => {
+      const relay: Relay = new Relay(url, this.code, 'guest', (from, m) => {
+        if (from !== 'host' || !this.relays.includes(entry)) return;
+        const msg = m as ToGuest;
+        if (!this.conn && msg.t === 'here') {
+          this.viaServer = true;
+          for (const r of this.relays) if (r !== entry) r.relay.close();
+          this.relays = [entry];
+          this.use(entry.channel);
+        } else if (this.conn === entry.channel && msg.t !== 'here') this.receive(msg);
+      }, () => {
+        // Kom servern tillbaka efter ett kort avbrott ber vi om läget igen.
+        if (this.conn === entry.channel) this.hello(); else this.probedAt = 0;
+      });
+      const entry = { relay, channel: relay.channel('host') };
+      return entry;
     });
-    const channel = relay.channel('host');
-    this.relay = relay;
   }
 
   private connectDirect() {
@@ -190,13 +207,18 @@ export class GuestSession extends Session {
   private receive(m: ToGuest) {
     this.heard = Date.now();
     this.alive = true;
-    if (m.t === 'ping') return;
+    if (m.t === 'here') return;
+    if (m.t === 'who') return this.hello();
+    if (m.t === 'ping') { if (this.viaServer && m.rev > this.rev) this.send({ t: 'sync' }); return; }
     if (m.t === 'ask') return this.setStatus({ kind: 'ask', name: m.name });
     if (m.t === 'no') {
       if (m.reason === 'kicked' || m.reason === 'ended') drop('seat.' + this.code);
       return this.fail(NO[m.reason]);
     }
     const fresh = this.status.kind !== 'ok';
+    if (this.viaServer) this.send({ t: 'ack', rev: m.rev });
+    if (this.viaServer && !fresh && m.rev < this.rev) return; // gammal vy som kom i fel ordning
+    this.rev = m.rev;
     this.view = m.view;
     this.joined = true;
     this.attempt = 0;
@@ -204,8 +226,9 @@ export class GuestSession extends Session {
     save('seat.' + this.code, this.seat);
     // Skicka om det som kan ha gått förlorat när anslutningen bröts.
     const p = this.pending;
-    if (p && (m.view.phase !== 'question' || m.view.serial !== p.serial)) this.pending = null;
-    else if (p && (fresh || (p.t === 'lock' && !m.view.players.find((x) => x.id === m.view.me)?.answered))) this.send(p);
+    const done = m.view.players.find((x) => x.id === m.view.me)?.answered;
+    if (p && (done || m.view.phase !== 'question' || m.view.serial !== p.serial)) this.pending = null;
+    else if (p && fresh) this.send(p);
     this.setStatus({ kind: 'ok' });
   }
 }

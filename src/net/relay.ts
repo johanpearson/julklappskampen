@@ -11,7 +11,7 @@ export interface Channel {
 /** Så länge får den direkta anslutningen på sig innan reservvägen tar över. */
 export const DIRECT_MS = 3000;
 
-/** Publika MQTT-servrar, gratis och utan konto. Spelledaren lyssnar på alla, gästen provar en i taget. */
+/** Publika MQTT-servrar, gratis och utan konto. Spelledaren lyssnar på alla, gästen tar den som svarar först. */
 export const BROKERS: string[] = import.meta.env.VITE_RELAY_URLS?.split(',') ?? ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 
 export async function roomKeys(code: string) {

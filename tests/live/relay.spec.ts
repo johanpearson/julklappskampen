@@ -9,7 +9,7 @@ test.beforeAll(async () => {
   await expect.poll(async () => {
     const html = await (await fetch(`${SITE}?${Date.now()}`)).text();
     const js = html.match(/assets\/index-[^"]+\.js/)?.[0];
-    return !!js && (await (await fetch(SITE + js)).text()).includes('broker.emqx.io');
+    return !!js && (await (await fetch(SITE + js)).text()).includes(process.env.BUILD_MARK ?? 'broker.emqx.io');
   }, { timeout: 220_000, intervals: [5000] }).toBe(true);
 });
 
@@ -29,7 +29,7 @@ for (const [use, block] of [['emqx', /hivemq/], ['hivemq', /emqx/]] as const) {
     await host.page.getByRole('button', { name: 'Starta spelet' }).click();
     const t2 = Date.now();
     await Promise.all([host, ...guests].map((p, i) => guess(p, String(i * 10 + 1))));
-    for (const p of [host, ...guests]) await expect(p.page.locator('.guess-row')).toHaveCount(7);
+    for (const p of [host, ...guests]) await expect(p.page.locator('.guess-row'), p.name).toHaveCount(7);
     console.log(use, 'alla gissningar framme efter', Date.now() - t2, 'ms');
     await close(host, ...guests);
   });
