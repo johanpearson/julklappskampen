@@ -1,6 +1,5 @@
 import jsQR from 'jsqr';
 import { expect, it } from 'vitest';
-import { wifiPayload } from '../../src/net/wifi';
 import { qrMatrix } from '../../src/ui/qr';
 
 function read(text: string) {
@@ -17,7 +16,7 @@ function read(text: string) {
 
 it.each([
   'https://example.org/julklappskampen/#BCDF',
-  wifiPayload({ ssid: 'Mormors nät; "övre"', password: 'gröt:å\\lut,fisk' }),
+  'Tecken utanför ascii: åäö; "\\,',
 ])('QR-koden går att läsa av', (text) => {
   expect(new TextDecoder().decode(Uint8Array.from(read(text)!))).toBe(text);
 });

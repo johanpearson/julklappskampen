@@ -14,11 +14,7 @@
 .qr svg { display: block; width: 100%; height: auto; }
 .room { font-size: 1.05rem; }
 .room strong { font: 400 2.5rem/1 var(--show); letter-spacing: .08em; color: var(--lingon); vertical-align: -.12em; }
-.poster-hint { font-weight: 700; }
-.poster-hint.url { font-weight: 400; font-size: .9rem; overflow-wrap: anywhere; }
-.steps { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; width: 100%; }
-.step { min-height: 52px; border: 3px solid var(--cream-2); border-radius: 12px; background: none; font-weight: 700; font-size: 1rem; line-height: 1.15; padding: .3rem; }
-.step[aria-pressed='true'] { background: var(--lingon); border-color: var(--lingon); color: #fff; }
+.poster-hint { font-size: .9rem; overflow-wrap: anywhere; }
 .count-title { font: 400 1.35rem/1.2 var(--show); text-align: center; }
 .tags { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; min-height: 3rem; }
 .tag { display: inline-flex; align-items: center; gap: .55rem; min-height: 48px; padding: .3rem .9rem .3rem 1.5rem; background: var(--cream); color: var(--ink); font-weight: 700; clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 70%, 0 30%); position: relative; }

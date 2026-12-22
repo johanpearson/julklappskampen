@@ -153,33 +153,6 @@ test('tiden går ut: det man hunnit skriva skickas', async ({ browser }) => {
   await close(host, anna, bo);
 });
 
-test('wifi-uppgifter stannar på spelledarens mobil', async ({ browser }) => {
-  const host = await phone(browser, 'Leda');
-  const logs: string[] = [];
-  host.page.on('console', (m) => logs.push(m.text()));
-  const code = await createGame(host);
-  await host.page.getByText('Wifi-hjälp för gästerna').click();
-  await host.page.getByLabel('Wifi-namn').fill('TestNät');
-  await host.page.getByLabel('Lösenord').fill('superhemligt');
-  await host.page.getByRole('button', { name: 'Visa wifi-koden' }).click();
-  await expect(host.page.getByText('Redan på wifi? Hoppa till steg 2.')).toBeVisible();
-  await expect(host.page.getByRole('img', { name: 'QR-kod för wifi' })).toBeVisible();
-  await host.page.getByRole('button', { name: '2. Gå med i spelet' }).click();
-  await expect(host.page.getByRole('img', { name: 'QR-kod för att gå med' })).toBeVisible();
-  const anna = await phone(browser, 'Anna');
-  await anna.page.addInitScript(() => {
-    const w = window as unknown as { seen: string };
-    w.seen = '';
-    const parse = JSON.parse;
-    JSON.parse = (s: string, ...r: never[]) => { w.seen += s; return parse(s, ...r); };
-  });
-  await join(anna, code);
-  const seen = await anna.page.evaluate(() => (window as unknown as { seen: string }).seen + JSON.stringify({ ...localStorage }) + document.body.innerHTML);
-  expect(seen).toContain('Leda');
-  for (const s of [seen, host.page.url(), logs.join()]) { expect(s).not.toContain('superhemligt'); expect(s).not.toContain('TestNät'); }
-  await close(host, anna);
-});
-
 test('fel rumskod ger begripligt besked', async ({ browser }) => {
   const p = await phone(browser, 'Vilse');
   await p.page.goto('./#ZZZZ');

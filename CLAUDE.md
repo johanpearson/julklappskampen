@@ -11,7 +11,6 @@ Statisk webbapp (Vite + TypeScript, PeerJS). Spelledarens mobil är navet och ä
 - Använd bara låtsasfrågorna i `src/questions/practice.ts` (provläge) i tester, demos och skärmdumpar.
 - Spelledarens skärm ritas från samma filtrerade vy som gästernas (`src/game/view.ts`). Svar och andras gissningar får inte finnas i vyn före fasen `reveal`. Det testas i `tests/unit/state.test.ts`.
 - Det sparade speltillståndet innehåller bara fråge-id:n, aldrig text eller svar.
-- Wifi-uppgifter ligger bara i spelledarens localStorage. De får aldrig hamna i vyer, meddelanden, URL:er eller loggar.
 
 ## Kommandon
 

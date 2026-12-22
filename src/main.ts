@@ -13,7 +13,7 @@ import { GuestSession, savedSeat } from './net/guest';
 import { HostSession, savedGame } from './net/host';
 import { cleanCode, validCode } from './net/protocol';
 import type { Session } from './net/session';
-import { save } from './net/storage';
+import { drop, save } from './net/storage';
 import { btn, h } from './ui/dom';
 import { doneScreen } from './ui/done';
 import { lobbyScreen } from './ui/lobby';
@@ -24,6 +24,7 @@ import type { Ctx, Screen } from './ui/screen';
 import { startScreen } from './ui/start';
 
 document.documentElement.dataset.build = import.meta.env.VITE_BUILD ?? 'lokal';
+drop('wifi'); // rensar uppgifter från en äldre version med wifi-hjälp
 const root = document.getElementById('app')!;
 const toast = h('div', { class: 'toast', role: 'status', hidden: true });
 const practiceMark = h('div', { class: 'practice-mark', hidden: true }, 'Provläge: låtsasfrågor');

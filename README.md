@@ -11,6 +11,8 @@ En webbapp för mobilen som avgör turordningen i julklappsutlottningen. Alla gi
 3. Spelledaren trycker **Starta spelet**.
 4. Vinnaren hämtar sin klapp och trycker **Jag har valt!** (spelledaren kan också gå vidare). Den sista som är kvar får den sista klappen utan fråga.
 
+Mobildata eller wifi går lika bra. Strular det ena, byt till det andra och ladda om sidan.
+
 Utan nätverk: lägg till alla under **Lägg till spelare utan mobil** och skicka runt en telefon.
 
 Testa gärna först med **Prova i provläge**. Då används låtsasfrågor och de riktiga sparas.

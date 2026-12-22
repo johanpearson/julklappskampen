@@ -2,8 +2,6 @@ import { sfx } from '../fx/sound';
 import type { View } from '../game/view';
 import { HOST, MAX_PLAYERS } from '../game/state';
 import { joinUrl } from '../net/protocol';
-import { drop, load, save } from '../net/storage';
-import { wifiPayload, type Wifi } from '../net/wifi';
 import { btn, confirmBtn, h } from './dom';
 import { playerTag } from './parcel';
 import { qrSvg } from './qr';
@@ -11,7 +9,7 @@ import type { Ctx, Screen } from './screen';
 
 const RULE = 'Närmast vinner omgången, hämtar en klapp och är ute. Resten kör vidare tills alla har en klapp.';
 
-export function lobbyScreen(ctx: Ctx, first: View): Screen {
+export function lobbyScreen(ctx: Ctx): Screen {
   const { host } = ctx;
   const list = h('div', { class: 'tags', 'aria-live': 'polite' });
   const tags = new Map<string, HTMLElement>();
@@ -59,30 +57,19 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
   }
 
   // --- Spelledarens lobby ---
-  let wifi = load<Wifi | null>('wifi', null);
-  let step: 1 | 2 = wifi ? 1 : 2;
   let shown = '';
   const poster = h('section', { class: 'poster' });
 
   function drawPoster(code: string) {
-    const key = `${code}${step}${wifi?.ssid}${wifi?.password}`;
-    if (key === shown) return;
-    shown = key;
+    if (code === shown) return;
+    shown = code;
     const url = joinUrl(code);
-    const showStep = (n: 1 | 2) => () => { step = n; drawPoster(code); };
-    poster.replaceChildren(...[
-      wifi ? h('div', { class: 'steps', role: 'group', 'aria-label': 'Välj QR-kod' },
-        btn('1. Anslut till wifi', showStep(1), 'step', { 'aria-pressed': step === 1 }),
-        btn('2. Gå med i spelet', showStep(2), 'step', { 'aria-pressed': step === 2 }),
-      ) : h('p', { class: 'poster-title' }, 'Skanna och gå med'),
-      h('div', { class: 'qr' }, step === 1 && wifi
-        ? qrSvg(wifiPayload(wifi), 'QR-kod för wifi')
-        : qrSvg(url, 'QR-kod för att gå med i spelet')),
-      ...(step === 1 && wifi
-        ? [h('p', { class: 'poster-hint' }, 'Redan på wifi? Hoppa till steg 2.'), btn('Visa steg 2', showStep(2), 'btn second small')]
-        : [h('p', { class: 'room' }, h('small', {}, 'Rumskod '), h('strong', { 'data-testid': 'code' }, code)),
-          h('p', { class: 'poster-hint url' }, url.replace(/^https?:\/\//, '').replace(/#.*/, ''))]),
-    ]);
+    poster.replaceChildren(
+      h('p', { class: 'poster-title' }, 'Skanna och gå med'),
+      h('div', { class: 'qr' }, qrSvg(url, 'QR-kod för att gå med i spelet')),
+      h('p', { class: 'room' }, h('small', {}, 'Rumskod '), h('strong', { 'data-testid': 'code' }, code)),
+      h('p', { class: 'poster-hint' }, url.replace(/^https?:\/\//, '').replace(/#.*/, '')),
+    );
   }
 
   const start = btn('Starta spelet', () => { if (!host.start()) startHint.textContent = 'Ni behöver vara minst två spelare.'; }, 'btn main big');
@@ -113,39 +100,13 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
     h('label', { class: 'setting', for: 'practice' }, h('span', {}, 'Provläge', h('small', {}, 'Låtsasfrågor. De riktiga sparas.')), practice),
   );
 
-  // Wifi-hjälp
-  const ssid = h('input', { id: 'ssid', class: 'field', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
-  const pass = h('input', { id: 'wpass', class: 'field', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 63 });
-  ssid.value = wifi?.ssid ?? '';
-  pass.value = wifi?.password ?? '';
-  const wifiPanel = h('details', { class: 'panel' }, h('summary', {}, 'Wifi-hjälp för gästerna'),
-    h('form', {
-      class: 'stack', onsubmit: (e: Event) => {
-        e.preventDefault();
-        wifi = ssid.value ? { ssid: ssid.value, password: pass.value } : null;
-        if (wifi) save('wifi', wifi); else drop('wifi');
-        step = wifi ? 1 : 2;
-        drawPoster(cur.code);
-        wifiPanel.open = false;
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      },
-    },
-      h('label', { for: 'ssid', class: 'label' }, 'Wifi-namn'), ssid,
-      h('label', { for: 'wpass', class: 'label' }, 'Lösenord'), pass,
-      h('p', { class: 'muted' }, 'Sparas bara på den här mobilen. Den som skannar wifi-koden kan se lösenordet.'),
-      h('button', { class: 'btn second small' }, 'Visa wifi-koden'),
-      btn('Ta bort uppgifterna', () => { ssid.value = pass.value = ''; wifi = null; drop('wifi'); step = 2; drawPoster(cur.code); wifiPanel.open = false; }, 'btn quiet small'),
-    ));
-
-  let cur = first;
   return {
     el: h('main', { class: 'screen lobby' }, poster, heading, list,
       h('div', { class: 'start-bar' }, start, startHint),
       h('p', { class: 'muted center' }, RULE),
-      locals, settings, wifiPanel,
+      locals, settings,
       confirmBtn('Avsluta spelet', 'Säker? Tryck igen', ctx.leave)),
     update(v) {
-      cur = v;
       players(v);
       drawPoster(v.code);
       const s = v.settings;
