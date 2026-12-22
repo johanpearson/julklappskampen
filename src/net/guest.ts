@@ -52,6 +52,7 @@ export class GuestSession extends Session {
   /** Svar på frågan om man är spelaren som tappat kontakten. */
   claim(mine: boolean) {
     this.mine = mine;
+    this.attemptAt = Date.now();
     this.setStatus({ kind: 'connecting' });
     this.hello();
   }
@@ -88,7 +89,9 @@ export class GuestSession extends Session {
     const now = Date.now();
     if (this.conn?.open) {
       if (now - this.lastPing > PING_MS) { this.lastPing = now; this.send({ t: 'ping' }); }
-      if (now - this.heard > DEAD_MS) this.again(0);
+      // Tyst för länge, eller öppen kanal men ingen vy: börja om.
+      const stuck = (this.status.kind === 'connecting' || this.status.kind === 'lost') && now - this.attemptAt > 6000;
+      if (now - this.heard > DEAD_MS || stuck) this.again(0);
     } else if (now >= this.retryAt) this.connect();
     else if (now - this.attemptAt > 12000) {
       if (!this.joined && this.attempt >= 3) this.fail('Det gick inte att nå spelledarens mobil. Prova samma wifi, eller byt till mobildata.');
@@ -127,7 +130,7 @@ export class GuestSession extends Session {
     peer.on('error', (e) => {
       if (!current()) return;
       if (e.type === 'browser-incompatible') return this.fail('Den här webbläsaren kan inte ansluta. Öppna länken i Safari eller Chrome.');
-      if (!this.joined && this.attempt >= 3) {
+      if (!this.joined && this.attempt >= (e.type === 'peer-unavailable' ? 2 : 3)) {
         return this.fail(e.type === 'peer-unavailable'
           ? `Hittar inget spel med koden ${this.code}. Kontrollera koden och att spelledarens mobil är upplåst.`
           : 'Det gick inte att ansluta. Kontrollera wifi eller mobildata och försök igen.');

@@ -3,6 +3,7 @@ import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
 import './styles/base.css';
 import './styles/screens.css';
+import { keepAwake } from './fx/device';
 import type { View } from './game/view';
 import { GuestSession, savedSeat } from './net/guest';
 import { HostSession, savedGame } from './net/host';
@@ -73,6 +74,7 @@ function render() {
   const st = session?.status;
   setToast(st?.kind === 'lost' ? st.text : '');
   practiceMark.hidden = !session?.view?.practice;
+  keepAwake(!!session);
   if (!session) { showStart(); return; }
 
   if (st?.kind === 'ask' && session instanceof GuestSession) {
@@ -120,3 +122,13 @@ function boot() {
 
 window.addEventListener('hashchange', () => { if (hashCode() !== session?.view?.code) location.reload(); });
 boot();
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').then(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const files = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.includes('/assets/') || u.endsWith('.svg'));
+      reg.active?.postMessage({ type: 'keep', urls: [location.origin + import.meta.env.BASE_URL, ...new Set(files)] });
+    }).catch(() => { /* fungerar ändå, bara inte utan nät */ });
+  });
+}

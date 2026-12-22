@@ -4,9 +4,10 @@ const PEER = 9123;
 const WEB = 4174;
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 120_000,
+  timeout: 60_000,
   expect: { timeout: 15_000 },
-  workers: 1,
+  workers: process.env.CI ? 2 : 3,
+  fullyParallel: true,
   retries: process.env.CI ? 2 : 0,
   reporter: 'list',
   use: {
