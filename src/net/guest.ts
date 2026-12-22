@@ -1,5 +1,6 @@
-import { Peer, type DataConnection } from 'peerjs';
+import { Peer } from 'peerjs';
 import { DEAD_MS, PING_MS, peerId, peerOptions, randomToken, type ToGuest, type ToHost } from './protocol';
+import { BROKERS, DIRECT_MS, Relay, type Channel } from './relay';
 import { Session } from './session';
 import { drop, load, save } from './storage';
 
@@ -19,7 +20,16 @@ const NO = {
 
 export class GuestSession extends Session {
   private peer: Peer | null = null;
-  private conn: DataConnection | null = null;
+  private conn: Channel | null = null;
+  /** Har vi hört något av spelledaren på den här anslutningen? */
+  private alive = false;
+  /** Direktkontakt gick inte: använd reservvägen med en gång nästa gång också. */
+  private viaServer = false;
+  private relay: Relay | null = null;
+  private broker = 0;
+  /** PeerJS-servern känner inte till rummet. */
+  private noRoom = false;
+  private directTimer = 0;
   private heard = 0;
   private timer: number;
   private attempt = 0;
@@ -70,8 +80,9 @@ export class GuestSession extends Session {
     clearInterval(this.timer);
     document.removeEventListener('visibilitychange', this.wake);
     window.removeEventListener('online', this.wake);
-    const p = this.peer;
-    window.setTimeout(() => p?.destroy(), 200);
+    clearTimeout(this.directTimer);
+    const p = this.peer, r = this.relay;
+    window.setTimeout(() => { p?.destroy(); r?.close(); }, 300);
   }
 
   private fail(text: string) { this.stop(); this.setStatus({ kind: 'fatal', text }); }
@@ -90,59 +101,95 @@ export class GuestSession extends Session {
   private check() {
     const now = Date.now();
     if (this.conn?.open) {
-      if (now - this.lastPing > PING_MS) { this.lastPing = now; this.send({ t: 'ping' }); }
+      if (now - this.lastPing > (this.viaServer ? 2 : 1) * PING_MS) { this.lastPing = now; this.send({ t: 'ping' }); }
       // Tyst för länge, eller öppen kanal men ingen vy: börja om.
       const stuck = (this.status.kind === 'connecting' || this.status.kind === 'lost') && now - this.attemptAt > 6000;
-      if (now - this.heard > DEAD_MS || stuck) this.again(0);
+      if (!this.joined && !this.alive && this.noRoom && this.relay?.open && now - this.attemptAt > 4000) {
+        this.fail(`Hittar inget spel med koden ${this.code}. Kontrollera koden och att spelledarens mobil är upplåst.`);
+      } else if (now - this.heard > DEAD_MS || stuck) this.again(0);
     } else if (now >= this.retryAt) this.connect();
     else if (now - this.attemptAt > 12000) {
-      if (!this.joined && this.attempt >= 3) this.fail('Det gick inte att nå spelledarens mobil. Prova samma wifi, eller byt till mobildata.');
-      else this.connect();
+      this.again(0);
     }
   }
 
   /** Släpper allt och försöker igen om en stund. */
   private again(delay: number) {
     if (this.closed) return;
-    this.conn = null;
-    this.peer?.destroy();
-    this.peer = null;
+    if (this.relay && !this.alive) {
+      // Fick inget svar där: prova nästa server, och till slut direktkontakt igen.
+      this.broker = (this.broker + 1) % BROKERS.length;
+      if (this.broker === 0) this.viaServer = false;
+    }
+    this.reset();
+    if (!this.joined && this.attempt >= 3) return this.fail('Det gick inte att nå spelledarens mobil. Ladda om sidan på båda mobilerna, eller byt nätverk.');
     this.retryAt = Date.now() + delay;
     if (this.joined) this.setStatus({ kind: 'lost', text: 'Tappade kontakten med spelledarens mobil. Ansluter igen …' });
   }
 
+  private reset() {
+    clearTimeout(this.directTimer);
+    this.peer?.destroy();
+    this.relay?.close();
+    this.conn = this.peer = this.relay = null;
+    this.alive = this.noRoom = false;
+  }
+
+  /** Försöker direkt först och via server om det drar ut på tiden. Den väg som öppnas först används. */
   private connect() {
     if (this.closed) return;
+    this.reset();
     this.attempt++;
     this.attemptAt = Date.now();
     this.retryAt = Infinity;
-    this.peer?.destroy();
-    this.conn = null;
+    if (this.viaServer) return this.connectRelay();
+    this.directTimer = window.setTimeout(() => this.connectRelay(), DIRECT_MS);
+    this.connectDirect();
+  }
+
+  private use(c: Channel) {
+    this.conn = c;
+    this.heard = this.attemptAt = Date.now();
+    this.hello();
+  }
+
+  private connectRelay() {
+    if (this.relay || this.alive || this.conn) return;
+    const relay = new Relay(BROKERS[this.broker], this.code, 'guest', (from, m) => {
+      if (this.relay !== relay || from !== 'host' || this.conn !== channel) return;
+      this.viaServer = true;
+      this.receive(m as ToGuest);
+    }, () => {
+      if (this.relay !== relay) return;
+      if (!this.conn) this.use(channel);
+      // Servern kom tillbaka efter ett kort avbrott: be om läget igen.
+      else if (this.conn === channel) this.hello();
+    });
+    const channel = relay.channel('host');
+    this.relay = relay;
+  }
+
+  private connectDirect() {
     const peer = new Peer(peerOptions());
     this.peer = peer;
     const current = () => this.peer === peer && !this.closed;
     peer.on('open', () => {
       if (!current()) return;
       const conn = peer.connect(peerId(this.code), { reliable: true, serialization: 'json' });
-      this.conn = conn;
-      conn.on('open', () => { if (!current()) return; this.heard = Date.now(); this.hello(); });
-      conn.on('data', (d) => { if (current()) this.receive(d as ToGuest); });
-      conn.on('close', () => { if (current()) this.again(300); });
+      conn.on('open', () => { if (!current()) return; if (this.conn) conn.close(); else this.use(conn); });
+      conn.on('data', (d) => { if (current() && this.conn === conn) this.receive(d as ToGuest); });
+      conn.on('close', () => { if (!current()) return; if (this.conn === conn) this.again(300); else this.connectRelay(); });
     });
     peer.on('error', (e) => {
-      if (!current()) return;
-      if (e.type === 'browser-incompatible') return this.fail('Den här webbläsaren kan inte ansluta. Öppna länken i Safari eller Chrome.');
-      if (!this.joined && this.attempt >= (e.type === 'peer-unavailable' ? 2 : 3)) {
-        return this.fail(e.type === 'peer-unavailable'
-          ? `Hittar inget spel med koden ${this.code}. Kontrollera koden och att spelledarens mobil är upplåst.`
-          : 'Det gick inte att ansluta. Kontrollera wifi eller mobildata och försök igen.');
-      }
-      if (!this.conn?.open) this.again(Math.min(4000, 700 * this.attempt));
+      if (!current() || this.alive) return;
+      if (e.type === 'peer-unavailable') this.noRoom = true;
+      this.connectRelay();
     });
   }
 
   private receive(m: ToGuest) {
     this.heard = Date.now();
+    this.alive = true;
     if (m.t === 'ping') return;
     if (m.t === 'ask') return this.setStatus({ kind: 'ask', name: m.name });
     if (m.t === 'no') {
@@ -158,7 +205,7 @@ export class GuestSession extends Session {
     // Skicka om det som kan ha gått förlorat när anslutningen bröts.
     const p = this.pending;
     if (p && (m.view.phase !== 'question' || m.view.serial !== p.serial)) this.pending = null;
-    else if (p && fresh) this.send(p);
+    else if (p && (fresh || (p.t === 'lock' && !m.view.players.find((x) => x.id === m.view.me)?.answered))) this.send(p);
     this.setStatus({ kind: 'ok' });
   }
 }

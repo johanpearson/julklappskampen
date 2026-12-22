@@ -4,11 +4,12 @@ import { viewFor } from '../game/view';
 import { allIds, getQuestion } from '../questions/bank';
 import { selectIds } from '../questions/select';
 import { DEAD_MS, PING_MS, peerId, peerOptions, randomCode, randomToken, type ToGuest, type ToHost } from './protocol';
+import { BROKERS, Relay, type Channel } from './relay';
 import { Session } from './session';
 import { drop, load, save } from './storage';
 
 interface Snapshot { state: GameState; token: string; seats: Record<string, string> }
-interface Link { conn: DataConnection; id: string | null; heard: number }
+interface Link { conn: Channel; /** Gästens adress när den går via servern. */ relay?: string; id: string | null; heard: number }
 
 const MAX_AGE = 12 * 3600 * 1000;
 
@@ -36,6 +37,8 @@ export class HostSession extends Session {
   private retry = 0;
   private closed = false;
   private everOnline = false;
+  private relays: Relay[] = [];
+  private relayCode = '';
 
   private constructor(private game: Game, private token: string, private seats: Record<string, string>) {
     super();
@@ -43,6 +46,7 @@ export class HostSession extends Session {
     document.addEventListener('visibilitychange', this.wake);
     window.addEventListener('online', this.wake);
     this.changed();
+    this.listen();
     this.connect();
   }
 
@@ -91,7 +95,7 @@ export class HostSession extends Session {
     window.removeEventListener('online', this.wake);
     for (const l of this.links) this.post(l, { t: 'no', reason: 'ended' });
     const p = this.peer;
-    window.setTimeout(() => p?.destroy(), 400); // låt beskedet hinna fram
+    window.setTimeout(() => { p?.destroy(); this.relays.forEach((r) => r.close()); }, 400); // låt beskedet hinna fram
     drop('host2');
   }
 
@@ -121,16 +125,19 @@ export class HostSession extends Session {
       for (const l of this.links) l.heard = now;
       // Signalanslutningen kan vara död utan att webbläsaren märkt det.
       if (this.peer && !this.peer.destroyed && !this.peer.disconnected) this.peer.disconnect();
+      this.relays.forEach((r) => r.refresh());
       this.ping();
     }
     if (this.game.tick(now) || slept) this.changed();
   }
 
+  private beat = 0;
   private ping() {
     const now = Date.now();
+    this.beat++;
     let changed = false;
     for (const l of [...this.links]) {
-      if (now - l.heard > DEAD_MS) { this.unlink(l); changed = true; } else this.post(l, { t: 'ping' });
+      if (now - l.heard > DEAD_MS) { this.unlink(l); changed = true; } else if (!l.relay || this.beat % 2) this.post(l, { t: 'ping' });
     }
     const live = new Set([...this.links].map((l) => l.id));
     for (const p of this.game.state.players) if (this.game.setConnected(p.id, live.has(p.id) || p.id === HOST, now)) changed = true;
@@ -155,7 +162,32 @@ export class HostSession extends Session {
     this.retry++;
   }
 
+  /** Lyssnar på reservvägen, för gäster som inte når hit direkt. */
+  private listen() {
+    const { code } = this.game.state;
+    if (this.relayCode === code) return;
+    this.relayCode = code;
+    this.relays.forEach((r) => r.close());
+    this.relays = BROKERS.map((url) => {
+      const relay: Relay = new Relay(url, code, 'host', (from, m) => {
+        let link = [...this.links].find((l) => l.relay === from);
+        if (!link) {
+          if ((m as ToHost).t !== 'hello') return;
+          link = { conn: relay.channel(from), relay: from, id: null, heard: 0 };
+          this.links.add(link);
+        }
+        this.receive(link, m as ToHost);
+      }, () => {
+        if (this.status.kind === 'lost') this.setStatus({ kind: 'ok' });
+        // Det som skickades under ett avbrott kan ha gått förlorat.
+        if ([...this.links].some((l) => l.relay)) this.changed();
+      });
+      return relay;
+    });
+  }
+
   private lost() {
+    if (this.relays.some((r) => r.open)) return;
     this.setStatus({
       kind: 'lost',
       text: this.links.size
@@ -197,6 +229,7 @@ export class HostSession extends Session {
         this.game.state.code = randomCode();
         peer.destroy();
         this.changed();
+        this.listen();
         this.schedule(50);
       } else if (e.type === 'browser-incompatible') {
         this.setStatus({ kind: 'lost', text: 'Den här webbläsaren kan inte ansluta till andra mobiler. Använd Safari eller Chrome, eller spela på en enda telefon.' });
@@ -210,25 +243,26 @@ export class HostSession extends Session {
   private accept(conn: DataConnection) {
     const link: Link = { conn, id: null, heard: Date.now() };
     this.links.add(link);
-    conn.on('data', (d) => {
-      link.heard = Date.now();
-      const m = d as ToHost;
-      if (!m || typeof m !== 'object') return;
-      if (m.t === 'hello') this.hello(link, m);
-      else if (m.t === 'bye') { const id = link.id; this.unlink(link); if (id && this.game.state.phase === 'lobby') this.remove(id); }
-      else if (m.t === 'picked') { if (link.id && this.game.state.order.slice(-1)[0]?.id === link.id) this.next('pick', m.serial); }
-      else if (!link.id || (m.t !== 'draft' && m.t !== 'lock')) return;
-      else {
-        const value = typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null;
-        if (m.t === 'draft') { this.game.draft(link.id, m.serial, value); this.store(); }
-        else if (this.game.lock(link.id, m.serial, value, Date.now())) this.changed();
-      }
-    });
+    conn.on('data', (d) => this.receive(link, d as ToHost));
     conn.on('close', () => {
       if (!this.links.delete(link) || !link.id) return;
       if ([...this.links].some((l) => l.id === link.id)) return;
       if (this.game.setConnected(link.id, false, Date.now())) this.changed();
     });
+  }
+
+  private receive(link: Link, m: ToHost) {
+    link.heard = Date.now();
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') this.hello(link, m);
+    else if (m.t === 'bye') { const id = link.id; this.unlink(link); if (id && this.game.state.phase === 'lobby') this.remove(id); }
+    else if (m.t === 'picked') { if (link.id && this.game.state.order.slice(-1)[0]?.id === link.id) this.next('pick', m.serial); }
+    else if (!link.id || (m.t !== 'draft' && m.t !== 'lock')) return;
+    else {
+      const value = typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null;
+      if (m.t === 'draft') { this.game.draft(link.id, m.serial, value); this.store(); }
+      else if (this.game.lock(link.id, m.serial, value, Date.now())) this.changed();
+    }
   }
 
   private hello(link: Link, m: Extract<ToHost, { t: 'hello' }>) {

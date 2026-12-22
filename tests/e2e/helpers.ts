@@ -24,7 +24,7 @@ export async function join(p: Phone, code: string) {
   await p.page.goto('./#' + code);
   await p.page.getByLabel('Vad heter du?').fill(p.name);
   await p.page.getByRole('button', { name: 'Gå med i spelet' }).click();
-  await expect(p.page.getByRole('heading', { name: 'Du är med!' })).toBeVisible();
+  await expect(p.page.getByRole('heading', { name: 'Du är med!' })).toBeVisible({ timeout: 25_000 });
 }
 
 export async function party(browser: Browser, guests = ['Anna', 'Bo', 'Cilla']) {
@@ -40,5 +40,13 @@ export async function guess(p: Phone, value: string) {
   await p.page.locator('#guess').fill(value);
   await p.page.getByRole('button', { name: 'Lås in' }).click();
 }
+
+/** Härmar wifi där mobilerna inte når varandra: WebRTC får bara använda TURN, och ingen finns. */
+export const blockDirect = (p: Phone) => p.page.addInitScript(() => {
+  const Real = window.RTCPeerConnection;
+  window.RTCPeerConnection = class extends Real {
+    constructor() { super({ iceServers: [], iceTransportPolicy: 'relay' }); }
+  };
+});
 
 export const close = (...phones: Phone[]) => Promise.all(phones.map((p) => p.ctx.close()));

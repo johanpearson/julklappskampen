@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { close, createGame, guess, join, party, phone } from './helpers';
+import { blockDirect, close, createGame, guess, join, party, phone } from './helpers';
 
 test('gäst och spelledare laddar om mitt i en fråga och behåller plats och gissning', async ({ browser }) => {
   const { host, guests } = await party(browser);
@@ -54,6 +54,37 @@ test('tyst nätavbrott: gästen återansluter och gissningen kommer fram', async
   await anna.page.evaluate(() => { (window as unknown as { dropAll: boolean }).dropAll = false; });
   await expect(host.page.getByText('1 av 2 har svarat')).toBeVisible({ timeout: 25_000 });
   await expect(anna.page.getByText('Inlåst!')).toBeVisible();
+  await close(host, anna);
+});
+
+test('wifi som stoppar direktkontakt: spelet går via servern, även efter omladdning', async ({ browser }) => {
+  const host = await phone(browser, 'Leda');
+  const code = await createGame(host);
+  const anna = await phone(browser, 'Anna');
+  const bo = await phone(browser, 'Bo');
+  for (const g of [anna, bo]) await blockDirect(g);
+  await join(anna, code);
+  await join(bo, code);
+  await host.page.getByRole('button', { name: 'Starta spelet' }).click();
+  await guess(anna, '10');
+  await expect(bo.page.getByText('1 av 3 har svarat')).toBeVisible();
+  await anna.page.reload();
+  await expect(anna.page.getByText('Inlåst!')).toBeVisible();
+  await host.page.reload();
+  await expect(host.page.getByText('1 av 3 har svarat')).toBeVisible();
+  await guess(bo, '20');
+  await guess(host, '30');
+  for (const p of [host, anna, bo]) await expect(p.page.locator('.guess-row')).toHaveCount(3);
+  await close(host, anna, bo);
+});
+
+test('PeerJS-servern ligger nere: gästen kommer in via reservvägen', async ({ browser }) => {
+  const host = await phone(browser, 'Leda');
+  const anna = await phone(browser, 'Anna');
+  for (const p of [host, anna]) await p.page.routeWebSocket(/:9123/, (ws) => ws.close());
+  const code = await createGame(host);
+  await join(anna, code);
+  await expect(host.page.getByText('2 spelare är med')).toBeVisible();
   await close(host, anna);
 });
 
