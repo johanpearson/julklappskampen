@@ -102,6 +102,22 @@ describe('utan tidsgräns', () => {
   });
 });
 
+describe('snabbast vid lika', () => {
+  it('räknar mobilens egen tid, inte när svaret kom fram', () => {
+    game.start(0);
+    game.lock('b', 1, 7, 5000);
+    game.lock('a', 1, 7, 6000, 4000);
+    game.lock(HOST, 1, 7, 9000);
+    expect(s().winner).toEqual({ id: 'a', tie: 'speed' });
+  });
+  it('orimliga tider kapas', () => {
+    game.start(0);
+    game.lock('a', 1, 7, 6000, 99999);
+    game.lock('b', 1, 7, 7000, NaN);
+    expect(s().times).toEqual({ a: 6000, b: 7000 });
+  });
+});
+
 describe('utslagning', () => {
   const win = (id: string, now = 10) => {
     for (const p of game.active) game.lock(p.id, s().serial, p.id === id ? SECRET : 1, now);
@@ -112,7 +128,7 @@ describe('utslagning', () => {
     win('a');
     expect(s().phase).toBe('pick');
     expect(s().deadline).toBeNull();
-    expect(s().order).toEqual([{ id: 'a', lottery: false }]);
+    expect(s().order).toEqual([{ id: 'a' }]);
     game.next(20);
     expect(s().phase).toBe('question');
     expect(game.lock('a', s().serial, 5, 21)).toBe(false);

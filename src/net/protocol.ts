@@ -3,7 +3,8 @@ import type { View } from '../game/view';
 
 export type ToHost =
   | { t: 'hello'; token: string; name: string; mine?: boolean }
-  | { t: 'draft' | 'lock'; serial: number; value: number | null }
+  /** `ms` är hur länge frågan hade visats på gästens mobil. */
+  | { t: 'draft' | 'lock'; serial: number; value: number | null; ms?: number }
   /** Vinnaren har valt sin klapp. */
   | { t: 'picked'; serial: number }
   /** Via server: finns spelledaren här? */

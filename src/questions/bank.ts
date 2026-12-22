@@ -17,3 +17,9 @@ export function getQuestion(id: string): Question {
   if (!(id in ENCODED)) throw new Error('Okänd fråga');
   return decode(id, ENCODED[id]);
 }
+
+/** Frågor om samma sak. Bara en ur varje grupp får vara med i ett spel. */
+const RELATED = [['q03', 'q74'], ['q44', 'q45'], ['q47', 'q48'], ['q51', 'q52']];
+
+/** `ids` och alla frågor som handlar om samma sak som någon av dem. */
+export const withRelated = (ids: string[]): string[] => [...new Set([...ids, ...RELATED.filter((g) => g.some((id) => ids.includes(id))).flat()])];

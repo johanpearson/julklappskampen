@@ -1,7 +1,7 @@
 import { Peer, type DataConnection } from 'peerjs';
 import { Game, HOST, type Deps, type GameState, type Settings } from '../game/state';
 import { viewFor } from '../game/view';
-import { allIds, getQuestion } from '../questions/bank';
+import { allIds, getQuestion, withRelated } from '../questions/bank';
 import { selectIds } from '../questions/select';
 import { DEAD_MS, DEAD_RELAY_MS, PING_MS, peerId, peerOptions, randomCode, randomToken, type ToGuest, type ToHost } from './protocol';
 import { BROKERS, Relay, type Channel } from './relay';
@@ -18,7 +18,7 @@ const MAX_AGE = 12 * 3600 * 1000;
 const deps: Deps = {
   random: Math.random,
   question: getQuestion,
-  draw: (practice, count, exclude) => selectIds(allIds(practice), practice ? [] : load<string[]>('used', []), count, Math.random, exclude),
+  draw: (practice, count, exclude) => selectIds(allIds(practice), practice ? [] : load<string[]>('used', []), count, Math.random, withRelated(exclude)),
   onUsed: (id) => {
     if (id.startsWith('p')) return;
     save('used', [...load<string[]>('used', []).filter((x) => x !== id), id]);
@@ -291,7 +291,7 @@ export class HostSession extends Session {
     else {
       const value = typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null;
       if (m.t === 'draft') { this.game.draft(link.id, m.serial, value); this.store(); }
-      else if (this.game.lock(link.id, m.serial, value, Date.now())) this.changed();
+      else if (this.game.lock(link.id, m.serial, value, Date.now(), Number(m.ms))) this.changed();
     }
   }
 

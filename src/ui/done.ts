@@ -20,7 +20,7 @@ export function doneScreen(ctx: Ctx, v: View): Screen {
       h('ol', { class: 'order' }, ...v.order.map((o, i) => {
         const p = v.players.find((x) => x.id === o.id);
         return h('li', { class: 'order-row' + (o.id === v.me ? ' current' : '') },
-          h('span', { class: 'n' }, String(i + 1)), parcel(p?.style ?? 0), h('span', { class: 'who' }, p?.name ?? '', o.lottery && h('small', {}, 'lotten avgjorde')));
+          h('span', { class: 'n' }, String(i + 1)), parcel(p?.style ?? 0), h('span', { class: 'who' }, p?.name ?? '', o.tie && h('small', {}, o.tie === 'speed' ? 'snabbast' : 'lotten avgjorde')));
       })),
       host ? btn('Spela igen med samma spelare', () => host.reset(), 'btn second') : null,
       confirmBtn(host ? 'Avsluta spelet' : 'Lämna spelet', 'Säker? Tryck igen', ctx.leave)),

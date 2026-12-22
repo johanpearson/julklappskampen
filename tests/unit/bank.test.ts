@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { allIds, getQuestion } from '../../src/questions/bank';
+import { allIds, getQuestion, withRelated } from '../../src/questions/bank';
 import { ENCODED } from '../../src/questions/bank.data';
 
 // Skriver aldrig ut innehåll: bara id:n på det som är fel.
@@ -16,4 +16,9 @@ it('alla poster är kompletta och lagom långa', () => {
 });
 it('inga dubbletter', () => {
   expect(new Set([...allIds(false), ...allIds(true)].map((id) => getQuestion(id).text)).size).toBe(allIds(false).length + allIds(true).length);
+});
+it('frågor om samma sak utesluter varandra, och grupperna finns i banken', () => {
+  expect(withRelated(['q45', 'q05']).sort()).toEqual(['q05', 'q44', 'q45']);
+  expect(withRelated([])).toEqual([]);
+  expect(withRelated(allIds(false)).filter((id) => !allIds(false).includes(id))).toEqual([]);
 });

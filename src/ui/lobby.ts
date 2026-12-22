@@ -7,7 +7,7 @@ import { playerTag } from './parcel';
 import { qrSvg } from './qr';
 import type { Ctx, Screen } from './screen';
 
-const RULE = 'Närmast vinner omgången, hämtar en klapp och är ute. Resten kör vidare tills alla har en klapp.';
+const RULE = 'Närmast vinner omgången, hämtar en klapp och är ute. Vid lika vinner den som låste in snabbast. Resten kör vidare tills alla har en klapp.';
 
 export function lobbyScreen(ctx: Ctx): Screen {
   const { host } = ctx;

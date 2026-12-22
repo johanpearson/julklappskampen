@@ -35,7 +35,7 @@ export function revealScreen(ctx: Ctx, v: View): Screen {
     const k = unique ? flyOrder[n] : n;
     n++;
     return [...gap, h('div', { class: 'guess-row' + (it.row.id === winner?.id ? ' winner' : '') + (p.id === v.me ? ' me' : ''), style: `--d:${Math.round(flyFrom + k * each)}ms;--from:${k % 2 ? 110 : -110}vw` },
-      h('span', { class: 'val' }, formatNumber(it.value)), h('i', { class: 'dot' }), parcel(p.style), h('span', { class: 'who' }, p.name), it.row.id === winner?.id && h('b', { class: 'pts' }, winner.lottery ? 'Lotten!' : 'Närmast!'))];
+      h('span', { class: 'val' }, formatNumber(it.value)), h('i', { class: 'dot' }), parcel(p.style), h('span', { class: 'who' }, p.name), it.row.id === winner?.id && h('b', { class: 'pts' }, winner.tie === 'speed' ? 'Snabbast!' : winner.tie ? 'Lotten!' : 'Närmast!'))];
   }));
   const silent = rows.filter((r) => r.guess === null).map((r) => player(r.id).name);
 
@@ -56,7 +56,7 @@ export function revealScreen(ctx: Ctx, v: View): Screen {
     destroy() { timers.forEach(clearTimeout); },
     el: h('main', { class: 'screen reveal' + (items.length > 9 ? ' dense' : '') + (late ? ' settled' : '') },
       h('p', { class: 'reveal-q' }, v.question!.text), line,
-      winner?.lottery ? h('p', { class: 'verdict' }, 'Lika nära! Lotten avgjorde.') : null,
+      winner?.tie ? h('p', { class: 'verdict' }, winner.tie === 'speed' ? `Lika nära! ${player(winner.id).name} låste in snabbast.` : 'Lika nära och lika snabbt! Lotten avgjorde.') : null,
       !winner ? h('p', { class: 'verdict' }, 'Ingen svarade. Då blir det en ny fråga.') : null,
       silent.length ? h('p', { class: 'muted center' }, `Inget svar: ${silent.join(', ')}`) : null,
       ctx.host ? btn(winner ? 'Till klappen' : 'Ny fråga', () => ctx.host!.next('reveal', v.serial), 'btn second') : null),

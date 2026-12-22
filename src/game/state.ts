@@ -32,6 +32,8 @@ export interface GameState {
   /** Låsta gissningar på den aktuella frågan. */
   guesses: Record<string, number | null>;
   drafts: Record<string, number | null>;
+  /** Hur snabbt var och en låste in, i ms från att frågan visades. */
+  times: Record<string, number>;
   /** Vinnaren av den aktuella frågan, bestäms när den stängs. */
   winner: Winner | null;
   /** De som vunnit och därmed är ute, i turordning. */
@@ -64,7 +66,7 @@ export class Game {
   static create(code: string, hostName: string, practice: boolean, now: number, deps: Deps): Game {
     const g = new Game({
       code, practice, phase: 'lobby', settings: { seconds: 30 }, players: [], questionIds: [],
-      serial: 0, deadline: null, phaseStart: now, guesses: {}, drafts: {}, winner: null, order: [], touched: now,
+      serial: 0, deadline: null, phaseStart: now, guesses: {}, drafts: {}, times: {}, winner: null, order: [], touched: now,
     }, deps);
     g.addPlayer(HOST, hostName);
     return g;
@@ -148,6 +150,7 @@ export class Game {
     s.phaseStart = now;
     s.guesses = {};
     s.drafts = {};
+    s.times = {};
     s.winner = null;
     s.deadline = s.settings.seconds === null ? null : now + s.settings.seconds * 1000 + INTRO_MS;
     this.deps.onUsed(this.question().id);
@@ -168,10 +171,13 @@ export class Game {
     s.drafts[id] = value;
   }
 
-  lock(id: string, serial: number, value: number | null, now: number): boolean {
+  /** `ms` är tiden som gästens egen mobil mätte, så att långsamt nät inte straffar någon. */
+  lock(id: string, serial: number, value: number | null, now: number, ms?: number): boolean {
     const s = this.state;
     if (s.phase !== 'question' || serial !== s.serial || value === null || !this.canGuess(id)) return false;
     s.guesses[id] = value;
+    const max = Math.max(0, now - s.phaseStart);
+    (s.times ??= {})[id] = typeof ms === 'number' && ms >= 0 ? Math.min(ms, max) : max;
     this.maybeClose(now);
     return true;
   }
@@ -191,7 +197,7 @@ export class Game {
     const s = this.state;
     if (s.phase !== 'question') return;
     for (const p of this.active) if (!(p.id in s.guesses)) s.guesses[p.id] = s.drafts[p.id] ?? null;
-    s.winner = pickWinner(this.question().answer, s.guesses, this.deps.random);
+    s.winner = pickWinner(this.question().answer, s.guesses, s.times ?? {}, this.deps.random);
     s.drafts = {};
     s.phase = 'reveal';
     s.phaseStart = now;
@@ -210,7 +216,7 @@ export class Game {
     } else if (s.phase === 'pick') {
       const left = this.active;
       if (left.length > 1) this.nextQuestion(now);
-      else if (left.length) this.award({ id: left[0].id, lottery: false }, now); // sista klappen behöver ingen fråga
+      else if (left.length) this.award({ id: left[0].id }, now); // sista klappen behöver ingen fråga
       else { s.phase = 'done'; s.phaseStart = now; }
     }
   }
@@ -244,6 +250,6 @@ export class Game {
 
   /** Nytt spel med samma spelare. */
   reset(now: number) {
-    Object.assign(this.state, { phase: 'lobby', questionIds: [], guesses: {}, drafts: {}, winner: null, order: [], deadline: null, phaseStart: now });
+    Object.assign(this.state, { phase: 'lobby', questionIds: [], guesses: {}, drafts: {}, times: {}, winner: null, order: [], deadline: null, phaseStart: now });
   }
 }

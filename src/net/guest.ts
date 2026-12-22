@@ -40,7 +40,9 @@ export class GuestSession extends Session {
   private joined: boolean;
   private closed = false;
   private mine: boolean | undefined;
-  private pending: { t: 'draft' | 'lock'; serial: number; value: number | null } | null = null;
+  private pending: { t: 'draft' | 'lock'; serial: number; value: number | null; ms: number } | null = null;
+  /** När den aktuella frågan började visas, enligt den här mobilens klocka. */
+  private shown = { serial: -1, at: 0 };
   private seat: Saved;
 
   constructor(private code: string, name: string) {
@@ -59,7 +61,7 @@ export class GuestSession extends Session {
   picked() { if (this.view?.phase === 'pick') this.send({ t: 'picked', serial: this.view.serial }); }
   private answer(t: 'draft' | 'lock', value: number | null) {
     if (this.view?.phase !== 'question') return;
-    this.pending = { t, serial: this.view.serial, value };
+    this.pending = { t, serial: this.view.serial, value, ms: Date.now() - this.shown.at };
     this.lockedAt = Date.now();
     this.send(this.pending);
   }
@@ -219,6 +221,7 @@ export class GuestSession extends Session {
     if (this.viaServer) this.send({ t: 'ack', rev: m.rev });
     if (this.viaServer && !fresh && m.rev < this.rev) return; // gammal vy som kom i fel ordning
     this.rev = m.rev;
+    if (m.view.phase === 'question' && m.view.serial !== this.shown.serial) this.shown = { serial: m.view.serial, at: Date.now() - m.view.elapsed };
     this.view = m.view;
     this.joined = true;
     this.attempt = 0;

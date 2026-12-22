@@ -137,3 +137,19 @@ test('fel rumskod ger begripligt besked', async ({ browser }) => {
   await expect(p.page.getByText('Hittar inget spel med koden ZZZZ')).toBeVisible({ timeout: 25_000 });
   await close(p);
 });
+
+test('lika nära: den som låste in snabbast vinner', async ({ browser }) => {
+  const { host, guests: [anna, bo] } = await party(browser, ['Anna', 'Bo']);
+  await host.page.getByRole('button', { name: 'Starta spelet' }).click();
+  await expect(anna.page.locator('#guess')).toBeVisible();
+  await anna.page.waitForTimeout(500);
+  await guess(bo, '42');
+  await expect(host.page.getByText('1 av 3 har svarat')).toBeVisible();
+  await guess(anna, '42');
+  await guess(host, '42');
+  for (const p of [host, anna, bo]) {
+    await expect(p.page.getByText('Lika nära! Bo låste in snabbast.')).toBeVisible();
+    await expect(p.page.locator('.guess-row.winner')).toContainText('Snabbast!');
+  }
+  await close(host, anna, bo);
+});

@@ -1,6 +1,6 @@
 # Julklappskampen
 
-En webbapp för mobilen som avgör turordningen i julklappsutlottningen. Alla gissar på en sifferfråga. Den som är närmast vinner omgången, hämtar en klapp och är ute. Resten kör vidare tills alla har fått en klapp.
+En webbapp för mobilen som avgör turordningen i julklappsutlottningen. Alla gissar på en sifferfråga. Den som är närmast vinner omgången, hämtar en klapp och är ute. Är flera lika nära vinner den som låste in snabbast. Resten kör vidare tills alla har fått en klapp.
 
 **Spela:** https://johanpearson.github.io/julklappskampen/
 
