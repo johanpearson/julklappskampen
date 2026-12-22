@@ -20,7 +20,7 @@ Statisk webbapp (Vite + TypeScript, PeerJS). Spelledarens mobil är navet och ä
 
 ## Var saker finns
 
-- `src/game/` ren logik utan DOM: poäng, turordning, faser, vyer
+- `src/game/` ren logik utan DOM: vinnare per omgång, utslagning, faser, vyer
 - `src/net/` värd- och gästsession, protokoll, återanslutning
 - `src/questions/` kodad bank, urval, låtsasfrågor
 - `src/ui/` en modul per skärm

@@ -22,8 +22,9 @@ const deps: Deps = {
   },
 };
 
+/** Nyckeln byttes när reglerna gjordes om, så att gamla sparade spel inte läses in. */
 export function savedGame(): Snapshot | null {
-  const s = load<Snapshot | null>('host', null);
+  const s = load<Snapshot | null>('host2', null);
   return s?.state?.code && Date.now() - s.state.touched < MAX_AGE ? s : null;
 }
 
@@ -73,7 +74,7 @@ export class HostSession extends Session {
   next(phase: string, serial: number) {
     if (this.game.state.phase === phase && this.game.state.serial === serial) this.act(() => this.game.next(Date.now()));
   }
-  togglePicked(id: string) { this.act(() => this.game.togglePicked(id)); }
+  picked() { this.next('pick', this.game.state.serial); }
   reset() { this.act(() => this.game.reset(Date.now())); }
 
   draft(seat: string, value: number | null) {
@@ -91,14 +92,14 @@ export class HostSession extends Session {
     for (const l of this.links) this.post(l, { t: 'no', reason: 'ended' });
     const p = this.peer;
     window.setTimeout(() => p?.destroy(), 400); // låt beskedet hinna fram
-    drop('host');
+    drop('host2');
   }
 
   private act<T>(fn: () => T): T { const r = fn(); this.changed(); return r; }
 
   private store() {
     this.game.state.touched = Date.now();
-    save('host', { state: this.game.state, token: this.token, seats: this.seats } satisfies Snapshot);
+    save('host2', { state: this.game.state, token: this.token, seats: this.seats } satisfies Snapshot);
   }
 
   private changed() {
@@ -215,6 +216,7 @@ export class HostSession extends Session {
       if (!m || typeof m !== 'object') return;
       if (m.t === 'hello') this.hello(link, m);
       else if (m.t === 'bye') { const id = link.id; this.unlink(link); if (id && this.game.state.phase === 'lobby') this.remove(id); }
+      else if (m.t === 'picked') { if (link.id && this.game.state.order.slice(-1)[0]?.id === link.id) this.next('pick', m.serial); }
       else if (!link.id || (m.t !== 'draft' && m.t !== 'lock')) return;
       else {
         const value = typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null;

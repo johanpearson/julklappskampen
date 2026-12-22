@@ -4,6 +4,8 @@ import type { View } from '../game/view';
 export type ToHost =
   | { t: 'hello'; token: string; name: string; mine?: boolean }
   | { t: 'draft' | 'lock'; serial: number; value: number | null }
+  /** Vinnaren har valt sin klapp. */
+  | { t: 'picked'; serial: number }
   | { t: 'bye' }
   | { t: 'ping' };
 

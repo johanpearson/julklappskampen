@@ -15,9 +15,9 @@ import { cleanCode, validCode } from './net/protocol';
 import type { Session } from './net/session';
 import { save } from './net/storage';
 import { btn, h } from './ui/dom';
-import { finaleScreen } from './ui/finale';
-import { listScreen } from './ui/list';
+import { doneScreen } from './ui/done';
 import { lobbyScreen } from './ui/lobby';
+import { pickScreen } from './ui/pick';
 import { questionScreen } from './ui/question';
 import { revealScreen } from './ui/reveal';
 import type { Ctx, Screen } from './ui/screen';
@@ -79,7 +79,7 @@ function leave() {
 }
 
 const makers: Record<View['phase'], (c: Ctx, v: View) => Screen> = {
-  lobby: lobbyScreen, question: questionScreen, reveal: revealScreen, finale: finaleScreen, list: listScreen,
+  lobby: lobbyScreen, question: questionScreen, reveal: revealScreen, pick: pickScreen, done: doneScreen,
 };
 
 function render() {
@@ -112,8 +112,8 @@ function render() {
   const host = session instanceof HostSession ? session : null;
   if (host && location.hash !== '#' + v.code) setHash(v.code);
   const ctx: Ctx = { session, host, leave };
-  if (v.phase === 'question' && v.round === 0 && key === 'lobby') sfx.start();
-  const k = v.phase === 'lobby' || v.phase === 'list' ? v.phase : `${v.phase}:${v.serial}`;
+  if (v.phase === 'question' && v.round === 1 && key === 'lobby') sfx.start();
+  const k = v.phase === 'lobby' || v.phase === 'done' ? v.phase : `${v.phase}:${v.serial}`;
   show(k, () => makers[v.phase](ctx, v)).update?.(v);
 }
 

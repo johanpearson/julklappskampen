@@ -8,10 +8,9 @@ import { parcel } from './parcel';
 import type { Ctx, Screen } from './screen';
 
 export function revealScreen(ctx: Ctx, v: View): Screen {
-  const { answer, rows } = v.reveal!;
+  const { answer, rows, winner } = v.reveal!;
   const unit = v.question!.unit;
   const player = (id: string) => v.players.find((p) => p.id === id)!;
-  const best = Math.max(1, ...rows.map((r) => r.points));
 
   type Item = { value: number; row: (typeof rows)[number] | null };
   const items: Item[] = [
@@ -35,8 +34,8 @@ export function revealScreen(ctx: Ctx, v: View): Screen {
     const p = player(it.row.id);
     const k = unique ? flyOrder[n] : n;
     n++;
-    return [...gap, h('div', { class: 'guess-row' + (it.row.points === best ? ' winner' : '') + (p.id === v.me ? ' me' : ''), style: `--d:${Math.round(flyFrom + k * each)}ms;--from:${k % 2 ? 110 : -110}vw` },
-      h('span', { class: 'val' }, formatNumber(it.value)), h('i', { class: 'dot' }), parcel(p.style), h('span', { class: 'who' }, p.name), h('b', { class: 'pts' }, `+${it.row.points}`))];
+    return [...gap, h('div', { class: 'guess-row' + (it.row.id === winner?.id ? ' winner' : '') + (p.id === v.me ? ' me' : ''), style: `--d:${Math.round(flyFrom + k * each)}ms;--from:${k % 2 ? 110 : -110}vw` },
+      h('span', { class: 'val' }, formatNumber(it.value)), h('i', { class: 'dot' }), parcel(p.style), h('span', { class: 'who' }, p.name), it.row.id === winner?.id && h('b', { class: 'pts' }, winner.lottery ? 'Lotten!' : 'Närmast!'))];
   }));
   const silent = rows.filter((r) => r.guess === null).map((r) => player(r.id).name);
 
@@ -48,9 +47,8 @@ export function revealScreen(ctx: Ctx, v: View): Screen {
     at(slamAt - 1000, sfx.drum);
     at(slamAt, () => { sfx.slam(); buzz(60); });
     at(slamAt + 650, () => {
-      sfx.win();
-      const mine = rows.find((r) => r.id === v.me);
-      if (mine?.guess !== null && mine?.points === best) buzz([50, 50, 120]);
+      if (winner) sfx.win();
+      if (winner?.id === v.me) buzz([50, 50, 120]);
     });
   }
 
@@ -58,7 +56,9 @@ export function revealScreen(ctx: Ctx, v: View): Screen {
     destroy() { timers.forEach(clearTimeout); },
     el: h('main', { class: 'screen reveal' + (items.length > 9 ? ' dense' : '') + (late ? ' settled' : '') },
       h('p', { class: 'reveal-q' }, v.question!.text), line,
+      winner?.lottery ? h('p', { class: 'verdict' }, 'Lika nära! Lotten avgjorde.') : null,
+      !winner ? h('p', { class: 'verdict' }, 'Ingen svarade. Då blir det en ny fråga.') : null,
       silent.length ? h('p', { class: 'muted center' }, `Inget svar: ${silent.join(', ')}`) : null,
-      ctx.host ? btn(v.round + 1 < v.total ? 'Nästa fråga' : 'Till finalen', () => ctx.host!.next('reveal', v.serial), 'btn second') : null),
+      ctx.host ? btn(winner ? 'Till klappen' : 'Ny fråga', () => ctx.host!.next('reveal', v.serial), 'btn second') : null),
   };
 }

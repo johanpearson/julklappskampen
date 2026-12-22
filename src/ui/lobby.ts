@@ -9,6 +9,8 @@ import { playerTag } from './parcel';
 import { qrSvg } from './qr';
 import type { Ctx, Screen } from './screen';
 
+const RULE = 'Närmast vinner omgången, hämtar en klapp och är ute. Resten kör vidare tills alla har en klapp.';
+
 export function lobbyScreen(ctx: Ctx, first: View): Screen {
   const { host } = ctx;
   const list = h('div', { class: 'tags', 'aria-live': 'polite' });
@@ -51,7 +53,7 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
       ),
       update(v) {
         players(v);
-        info.textContent = `${v.total || v.settings.count} ${v.settings.count === 1 ? 'fråga' : 'frågor'}, ${v.timed ? `${v.settings.seconds} sekunder per fråga` : 'ingen tidsgräns'}`;
+        info.textContent = `${RULE} ${v.timed ? `${v.settings.seconds} sekunder per fråga.` : 'Ingen tidsgräns.'}`;
       },
     };
   }
@@ -100,16 +102,12 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
     h('p', { class: 'muted' }, 'De gissar på din mobil. Då finns ingen tidsgräns.'), localForm);
 
   // Inställningar
-  const minus = btn('−', () => host.settings({ count: Math.max(1, cur.settings.count - 1) }), 'round', { 'aria-label': 'Färre frågor' });
-  const plus = btn('+', () => host.settings({ count: Math.min(10, cur.settings.count + 1) }), 'round', { 'aria-label': 'Fler frågor' });
-  const count = h('output', { class: 'big-num' });
   const times = ([[15, '15 s'], [30, '30 s'], [60, '60 s'], [null, 'Ingen']] as const).map(([sec, label]) =>
     ({ sec, el: btn(label, () => host.settings({ seconds: sec }), 'seg') }));
   const practice = h('input', { type: 'checkbox', role: 'switch', id: 'practice', class: 'switch', onchange: () => host.practice(practice.checked) });
   const timeNote = h('p', { class: 'muted' }, 'Tidsgränsen är avstängd när någon spelar utan mobil.');
   const summary = h('summary', {});
   const settings = h('details', { class: 'panel' }, summary,
-    h('div', { class: 'setting' }, h('span', {}, 'Antal frågor'), h('div', { class: 'stepper' }, minus, count, plus)),
     h('div', { class: 'setting col' }, h('span', {}, 'Tid per fråga'), h('div', { class: 'segs', role: 'group', 'aria-label': 'Tid per fråga' }, ...times.map((t) => t.el))),
     timeNote,
     h('label', { class: 'setting', for: 'practice' }, h('span', {}, 'Provläge', h('small', {}, 'Låtsasfrågor. De riktiga sparas.')), practice),
@@ -143,6 +141,7 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
   return {
     el: h('main', { class: 'screen lobby' }, poster, heading, list,
       h('div', { class: 'start-bar' }, start, startHint),
+      h('p', { class: 'muted center' }, RULE),
       locals, settings, wifiPanel,
       confirmBtn('Avsluta spelet', 'Säker? Tryck igen', ctx.leave)),
     update(v) {
@@ -150,16 +149,13 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
       players(v);
       drawPoster(v.code);
       const s = v.settings;
-      count.textContent = String(s.count);
-      minus.disabled = s.count <= 1;
-      plus.disabled = s.count >= 10;
       for (const t of times) { t.el.setAttribute('aria-pressed', String(v.timed ? t.sec === s.seconds : t.sec === null)); t.el.disabled = v.players.some((p) => p.local); }
       timeNote.hidden = !v.players.some((p) => p.local);
       practice.checked = v.practice;
       start.classList.toggle('waiting', v.players.length < 2);
       if (v.players.length > 1) startHint.textContent = '';
       localForm.hidden = v.players.length >= MAX_PLAYERS;
-      summary.textContent = `Inställningar: ${s.count} ${s.count === 1 ? 'fråga' : 'frågor'}, ${v.timed ? `${s.seconds} sekunder` : 'ingen tidsgräns'}`;
+      summary.textContent = `Inställningar: ${v.timed ? `${s.seconds} sekunder per fråga` : 'ingen tidsgräns'}`;
     },
   };
 }

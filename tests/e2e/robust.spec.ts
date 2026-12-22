@@ -86,17 +86,24 @@ test('hela spelet på en enda telefon utan nät', async ({ browser }) => {
     await p.getByRole('button', { name: 'Lägg till', exact: true }).click();
   }
   await p.getByRole('button', { name: 'Starta spelet' }).click();
-  for (let r = 1; r <= 3; r++) {
-    for (const [i, n] of ['Leda', 'Morfar', 'Lillan'].entries()) {
+  let left = ['Leda', 'Morfar', 'Lillan'];
+  while (left.length > 1) {
+    for (const [i, n] of left.entries()) {
       await p.getByRole('button', { name: `Jag är ${n}` }).click();
       await expect(p.locator('#guess')).toHaveValue('');
       await expect(p.locator('.clock')).toBeHidden();
       await guess(host, String(i * 7 + 1));
     }
-    await expect(p.locator('.guess-row')).toHaveCount(3);
-    await p.getByRole('button', { name: r < 3 ? 'Nästa fråga' : 'Till finalen' }).click();
+    await expect(p.locator('.guess-row')).toHaveCount(left.length);
+    const name = await p.locator('.guess-row.winner .who').textContent();
+    left = left.filter((n) => n !== name);
+    await p.getByRole('button', { name: 'Till klappen' }).click();
+    await p.getByRole('button', { name: /Jag har valt!|Klappen är vald/ }).click();
   }
-  await p.getByRole('button', { name: 'Hoppa över' }).click();
+  await expect(p.getByText(/[Ss]ista klappen/)).toBeVisible();
+  await p.reload();
+  await expect(p.getByText(/[Ss]ista klappen/)).toBeVisible();
+  await p.getByRole('button', { name: /Jag har valt!|Klappen är vald/ }).click();
   await expect(p.locator('.order-row')).toHaveCount(3);
   await close(host);
 });

@@ -12,7 +12,7 @@ export const savedSeat = (code: string): Saved | null => {
 
 const NO = {
   full: 'Spelet är fullt. Be spelledaren lägga till dig på sin mobil.',
-  late: 'Omgången är redan avgjord. Vänta tills spelledaren startar en ny och försök igen.',
+  late: 'Alla klappar är utdelade. Vänta tills spelledaren startar ett nytt spel och försök igen.',
   ended: 'Spelledaren har avslutat spelet. Tack för den här gången!',
   kicked: 'Spelledaren har tagit bort dig ur spelet. Gå med igen om det blev fel.',
 };
@@ -44,6 +44,7 @@ export class GuestSession extends Session {
 
   draft(_seat: string, value: number | null) { this.answer('draft', value); }
   lock(_seat: string, value: number) { this.answer('lock', value); }
+  picked() { if (this.view?.phase === 'pick') this.send({ t: 'picked', serial: this.view.serial }); }
   private answer(t: 'draft' | 'lock', value: number | null) {
     if (this.view?.phase !== 'question') return;
     this.pending = { t, serial: this.view.serial, value };

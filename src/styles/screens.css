@@ -39,10 +39,6 @@
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 0; }
 .setting.col { flex-direction: column; align-items: stretch; gap: .5rem; }
 .setting small { display: block; color: #d9c5dd; }
-.stepper { display: flex; align-items: center; gap: .8rem; }
-.round { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--plum-2); font-size: 1.7rem; line-height: 1; }
-.round:disabled { opacity: .4; }
-.big-num { font: 400 2rem/1 var(--show); min-width: 1.3em; text-align: center; }
 .segs { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
 .seg { min-height: 52px; border: 0; border-radius: 12px; background: var(--plum-2); font-weight: 700; padding: 0; }
 .seg[aria-pressed='true'] { background: var(--saffron); color: var(--ink); }
@@ -106,7 +102,9 @@
 .dense .guess-row .val, .dense .guess-row .pts { font-size: 1rem; }
 .dense .answer strong { font-size: 1.7rem; }
 
-/* --- Final --- */
+.verdict { text-align: center; font-weight: 700; color: var(--saffron); }
+
+/* --- Hämta klapp --- */
 .finale { align-items: center; text-align: center; }
 .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; position: relative; }
 .place-num { font: 400 10rem/1 var(--show); color: var(--saffron); }
@@ -123,10 +121,6 @@
 .order-row small { display: block; font-weight: 400; font-size: .9rem; }
 .order-row.current { background: var(--saffron); color: var(--ink); }
 .order-row.current .n { color: var(--lingon-deep); }
-.order-row.done { opacity: .55; }
-.order-row.done .who { text-decoration: line-through; }
-.check { width: 34px; height: 34px; border-radius: 9px; border: 3px solid currentColor; display: grid; place-items: center; font-weight: 700; }
-.guest-view .check { display: none; }
 
 /* Shrikhand har brett mellanslag: dra ihop tusentalen */
 .guess, .answer strong { word-spacing: -.28em; }

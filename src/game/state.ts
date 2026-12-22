@@ -1,7 +1,7 @@
 import type { Question } from '../questions/types';
-import { finalOrder, scoreRound, type Placing, type RoundRow } from './scoring';
+import { pickWinner, type Winner } from './scoring';
 
-export type Phase = 'lobby' | 'question' | 'reveal' | 'finale' | 'list';
+export type Phase = 'lobby' | 'question' | 'reveal' | 'pick' | 'done';
 
 export interface Player {
   id: string;
@@ -15,7 +15,6 @@ export interface Player {
 }
 
 export interface Settings {
-  count: number;
   seconds: number | null;
 }
 
@@ -27,17 +26,18 @@ export interface GameState {
   players: Player[];
   /** Bara id:n. Frågetext och svar slås upp i den kodade banken när de behövs. */
   questionIds: string[];
-  round: number;
-  /** Räknas upp vid varje ny eller utbytt fråga. */
+  /** Räknas upp vid varje ny eller utbytt fråga och varje ny vinnare. */
   serial: number;
   /** När nuvarande fas tar slut, null om den inte är tidsstyrd. */
   deadline: number | null;
   phaseStart: number;
-  /** Låsta gissningar per runda. */
-  guesses: Record<string, number | null>[];
+  /** Låsta gissningar på den aktuella frågan. */
+  guesses: Record<string, number | null>;
   drafts: Record<string, number | null>;
-  order: Placing[];
-  picked: string[];
+  /** Vinnaren av den aktuella frågan, bestäms när den stängs. */
+  winner: Winner | null;
+  /** De som vunnit och därmed är ute, i turordning. */
+  order: Winner[];
   touched: number;
 }
 
@@ -57,12 +57,6 @@ export const INTRO_MS = 1000;
 export const GRACE_MS = 1200;
 export const LOST_MS = 12000;
 export const RESUME_MS = 6000;
-export const FINALE_INTRO_MS = 1800;
-export const FINALE_MAX_MS = 19500;
-
-export const finaleStep = (n: number) => Math.min(3200, Math.floor((FINALE_MAX_MS - FINALE_INTRO_MS - 1500) / Math.max(1, n)));
-export const finaleLength = (n: number) => FINALE_INTRO_MS + n * finaleStep(n) + 1500;
-
 export const cleanName = (raw: string) => raw.replace(/\s+/g, ' ').trim().slice(0, 16);
 const fold = (s: string) => s.toLocaleLowerCase('sv');
 
@@ -71,8 +65,8 @@ export class Game {
 
   static create(code: string, hostName: string, practice: boolean, now: number, deps: Deps): Game {
     const g = new Game({
-      code, practice, phase: 'lobby', settings: { count: 3, seconds: 30 }, players: [], questionIds: [], round: 0,
-      serial: 0, deadline: null, phaseStart: now, guesses: [], drafts: {}, order: [], picked: [], touched: now,
+      code, practice, phase: 'lobby', settings: { seconds: 30 }, players: [], questionIds: [],
+      serial: 0, deadline: null, phaseStart: now, guesses: {}, drafts: {}, winner: null, order: [], touched: now,
     }, deps);
     g.addPlayer(HOST, hostName, false);
     return g;
@@ -80,10 +74,13 @@ export class Game {
 
   player(id: string) { return this.state.players.find((p) => p.id === id); }
 
-  get hasLocals() { return this.state.players.some((p) => p.local); }
+  isOut(id: string) { return this.state.order.some((o) => o.id === id); }
+
+  /** De som fortfarande tävlar om en klapp. */
+  get active() { return this.state.players.filter((p) => !this.isOut(p.id)); }
 
   /** Tidsgränsen är avstängd när någon gissar på spelledarens telefon. */
-  get seconds() { return this.hasLocals ? null : this.state.settings.seconds; }
+  get seconds() { return this.active.some((p) => p.local) ? null : this.state.settings.seconds; }
 
   /** En frånkopplad spelare med samma namn, som kan vara samma person på nytt. */
   findLost(name: string) {
@@ -92,7 +89,7 @@ export class Game {
   }
 
   canJoin(): 'ok' | 'full' | 'late' {
-    if (this.state.phase === 'finale' || this.state.phase === 'list') return 'late';
+    if (this.state.phase === 'done') return 'late';
     return this.state.players.length >= MAX_PLAYERS ? 'full' : 'ok';
   }
 
@@ -112,7 +109,8 @@ export class Game {
   removePlayer(id: string, now: number) {
     if (id === HOST) return;
     this.state.players = this.state.players.filter((p) => p.id !== id);
-    for (const g of this.state.guesses) delete g[id];
+    this.state.order = this.state.order.filter((o) => o.id !== id);
+    delete this.state.guesses[id];
     delete this.state.drafts[id];
     this.maybeClose(now);
   }
@@ -128,12 +126,24 @@ export class Game {
   start(now: number): boolean {
     const s = this.state;
     if (s.phase !== 'lobby' || s.players.length < 2) return false;
-    s.questionIds = this.deps.draw(s.practice, s.settings.count, []);
-    if (!s.questionIds.length) return false;
-    s.guesses = [];
-    s.round = 0;
+    s.questionIds = [];
+    s.order = [];
+    return this.nextQuestion(now);
+  }
+
+  private nextQuestion(now: number): boolean {
+    const s = this.state;
+    const id = this.drawOne();
+    if (!id) return false;
+    s.questionIds.push(id);
     this.openQuestion(now);
     return true;
+  }
+
+  /** Undviker allt som redan varit med i spelet, men tar hellre en gammal fråga än ingen alls. */
+  private drawOne(): string | undefined {
+    const { practice, questionIds } = this.state;
+    return this.deps.draw(practice, 1, questionIds)[0] ?? this.deps.draw(practice, 1, questionIds.slice(-1))[0];
   }
 
   private openQuestion(now: number) {
@@ -141,41 +151,39 @@ export class Game {
     s.phase = 'question';
     s.serial++;
     s.phaseStart = now;
-    s.guesses[s.round] = {};
+    s.guesses = {};
     s.drafts = {};
+    s.winner = null;
     s.deadline = this.seconds === null ? null : now + this.seconds * 1000 + INTRO_MS;
-    this.deps.onUsed(s.questionIds[s.round]);
+    this.deps.onUsed(this.question().id);
   }
 
   swapQuestion(now: number): boolean {
     const s = this.state;
-    if (s.phase !== 'question') return false;
-    const [next] = this.deps.draw(s.practice, 1, s.questionIds);
-    if (!next) return false;
-    s.questionIds[s.round] = next;
-    this.openQuestion(now);
-    return true;
+    return s.phase === 'question' && this.nextQuestion(now);
   }
 
-  isLocked(id: string) { return this.state.phase === 'question' && id in this.state.guesses[this.state.round]; }
+  isLocked(id: string) { return this.state.phase === 'question' && id in this.state.guesses; }
+
+  private canGuess(id: string) { return !!this.player(id) && !this.isOut(id) && !this.isLocked(id); }
 
   draft(id: string, serial: number, value: number | null) {
     const s = this.state;
-    if (s.phase !== 'question' || serial !== s.serial || !this.player(id) || this.isLocked(id)) return;
+    if (s.phase !== 'question' || serial !== s.serial || !this.canGuess(id)) return;
     s.drafts[id] = value;
   }
 
   lock(id: string, serial: number, value: number | null, now: number): boolean {
     const s = this.state;
-    if (s.phase !== 'question' || serial !== s.serial || value === null || !this.player(id) || this.isLocked(id)) return false;
-    s.guesses[s.round][id] = value;
+    if (s.phase !== 'question' || serial !== s.serial || value === null || !this.canGuess(id)) return false;
+    s.guesses[id] = value;
     this.maybeClose(now);
     return true;
   }
 
   private maybeClose(now: number) {
     if (this.state.phase !== 'question') return;
-    const waiting = this.state.players.some((p) => {
+    const waiting = this.active.some((p) => {
       if (this.isLocked(p.id)) return false;
       if (p.connected || this.state.deadline === null) return true;
       return now - p.lostAt < LOST_MS;
@@ -187,42 +195,38 @@ export class Game {
   closeQuestion(now: number) {
     const s = this.state;
     if (s.phase !== 'question') return;
-    const g = s.guesses[s.round];
-    for (const p of s.players) if (!(p.id in g)) g[p.id] = s.drafts[p.id] ?? null;
+    for (const p of this.active) if (!(p.id in s.guesses)) s.guesses[p.id] = s.drafts[p.id] ?? null;
+    s.winner = pickWinner(this.question().answer, s.guesses, this.deps.random);
     s.drafts = {};
     s.phase = 'reveal';
     s.phaseStart = now;
     s.deadline = now + REVEAL_MS;
   }
 
-  question(): Question { return this.deps.question(this.state.questionIds[this.state.round]); }
+  question(): Question { return this.deps.question(this.state.questionIds[this.state.questionIds.length - 1]); }
 
-  rows(round: number): RoundRow[] {
-    const g = this.state.guesses[round] ?? {};
-    const full = Object.fromEntries(this.state.players.map((p) => [p.id, g[p.id] ?? null]));
-    return scoreRound(this.deps.question(this.state.questionIds[round]).answer, full);
-  }
-
-  /** Spelledaren hoppar vidare från avslöjande eller final. */
+  /** Går vidare från avslöjandet, eller när vinnaren har valt sin klapp. */
   next(now: number) {
     const s = this.state;
     if (s.phase === 'reveal') {
-      if (s.round + 1 < s.questionIds.length) {
-        s.round++;
-        this.openQuestion(now);
-      } else {
-        const rounds = s.questionIds.map((_, i) => this.rows(i));
-        s.order = finalOrder(s.players.map((p) => p.id), rounds, this.deps.random);
-        s.picked = [];
-        s.phase = 'finale';
-        s.phaseStart = now;
-        s.deadline = now + finaleLength(s.players.length);
-      }
-    } else if (s.phase === 'finale') {
-      s.phase = 'list';
-      s.phaseStart = now;
-      s.deadline = null;
+      // Svarade ingen blir det en ny fråga med samma spelare.
+      if (s.winner) this.award(s.winner, now);
+      else this.nextQuestion(now);
+    } else if (s.phase === 'pick') {
+      const left = this.active;
+      if (left.length > 1) this.nextQuestion(now);
+      else if (left.length) this.award({ id: left[0].id, lottery: false }, now); // sista klappen behöver ingen fråga
+      else { s.phase = 'done'; s.phaseStart = now; }
     }
+  }
+
+  private award(w: Winner, now: number) {
+    const s = this.state;
+    s.order.push(w);
+    s.phase = 'pick';
+    s.serial++;
+    s.phaseStart = now;
+    s.deadline = null; // man får ta den tid man behöver vid granen
   }
 
   /** Driver tidsstyrda övergångar. Returnerar true om något ändrades. */
@@ -243,14 +247,8 @@ export class Game {
     if (s.deadline !== null) s.deadline = Math.max(s.deadline, now + RESUME_MS);
   }
 
-  togglePicked(id: string) {
-    const s = this.state;
-    if (s.phase !== 'list') return;
-    s.picked = s.picked.includes(id) ? s.picked.filter((x) => x !== id) : [...s.picked, id];
-  }
-
-  /** Ny omgång med samma spelare. */
+  /** Nytt spel med samma spelare. */
   reset(now: number) {
-    Object.assign(this.state, { phase: 'lobby', questionIds: [], guesses: [], drafts: {}, order: [], picked: [], round: 0, deadline: null, phaseStart: now });
+    Object.assign(this.state, { phase: 'lobby', questionIds: [], guesses: {}, drafts: {}, winner: null, order: [], deadline: null, phaseStart: now });
   }
 }

@@ -18,6 +18,8 @@ export abstract class Session {
 
   abstract draft(seat: string, value: number | null): void;
   abstract lock(seat: string, value: number): void;
+  /** Vinnaren meddelar att klappen är vald. */
+  abstract picked(): void;
   /** Lämnar spelet och släpper anslutningen. */
   abstract leave(): void;
 }

@@ -31,7 +31,7 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
   const paper = h('article', { class: 'paper' }, h('h1', { class: 'q-text' }, q.text), h('p', { class: 'q-unit' }, 'Svara i ', h('b', {}, q.unit)));
 
   const tools = host && h('div', { class: 'host-tools' },
-    confirmBtn('Byt fråga', 'Säker? Tryck igen', () => { if (!host.swap()) answered.textContent = 'Det finns inga fler frågor att byta till.'; }, 'btn quiet small'),
+    confirmBtn('Byt fråga', 'Säker? Tryck igen', () => { if (!host.swap()) answered.textContent = 'Det gick inte att byta fråga.'; }, 'btn quiet small'),
     confirmBtn('Vänta inte längre', 'Säker? Tryck igen', () => host.closeNow(), 'btn quiet small'),
   );
 
@@ -87,6 +87,12 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
       h('p', { class: 'muted' }, 'Väntar på de andra.')));
   }
 
+  function resting() {
+    area.replaceChildren(h('div', { class: 'locked' },
+      h('p', { class: 'title' }, 'Du har din klapp!'),
+      h('p', { class: 'lead' }, 'Luta dig tillbaka och heja på de andra.')));
+  }
+
   function handover(id: string) {
     const p = view.players.find((x) => x.id === id)!;
     area.replaceChildren(h('div', { class: 'handover' }, parcel(p.style, 'xl'),
@@ -97,19 +103,22 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
 
   function render() {
     const by = (id: string) => view.players.find((p) => p.id === id);
-    const locals = view.players.filter((p) => p.local);
-    seat = host ? [HOST, ...locals.map((p) => p.id)].find((id) => !by(id)?.answered) ?? '' : by(view.me)?.answered ? '' : view.me;
-    const next = !seat ? 'locked' : host && locals.length && confirmed !== seat ? 'hand:' + seat : 'entry:' + seat;
+    const locals = view.players.filter((p) => p.local && !p.out);
+    // De som gissar på den här mobilen och är kvar i tävlingen
+    const seats = (host ? [HOST, ...locals.map((p) => p.id)] : [view.me]).filter((id) => !by(id)?.out);
+    seat = seats.find((id) => !by(id)?.answered) ?? '';
+    const next = !seat ? (by(view.me)?.out ? 'resting' : 'locked') : host && locals.length && confirmed !== seat ? 'hand:' + seat : 'entry:' + seat;
     if (next === mode) return;
     mode = next;
     el.classList.toggle('handing', next.startsWith('hand'));
     if (next === 'locked') locked();
+    else if (next === 'resting') resting();
     else if (next.startsWith('hand')) handover(seat);
     else entry(seat === view.me ? view.myGuess ?? null : null);
   }
 
   const el = h('main', { class: 'screen question' },
-    h('div', { class: 'q-top' }, h('span', { class: 'pill' }, `Fråga ${first.round + 1} av ${first.total}`), h('div', { class: 'q-count' }, minis, answered)),
+    h('div', { class: 'q-top' }, h('span', { class: 'pill' }, `Omgång ${first.round} av ${first.total}`), h('div', { class: 'q-count' }, minis, answered)),
     h('div', { class: 'q-mid' }, clock, paper), area, tools || null);
 
   const timer = window.setInterval(() => {
@@ -141,9 +150,9 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
         burning = animate(candle, [{ transform: 'translateY(0)' }, { transform: 'translateY(86%)' }], { duration: Math.max(duration, 1000), fill: 'both' });
       }
       if (burning && v.remaining !== null) burning.currentTime = Math.max(0, duration - v.remaining);
-      const done = v.players.filter((p) => p.answered).length;
-      answered.textContent = `${done} av ${v.players.length} har svarat`;
-      minis.replaceChildren(...v.players.map((p) => parcel(p.style, 'mini' + (p.answered ? ' done' : ''))));
+      const left = v.players.filter((p) => !p.out);
+      answered.textContent = `${left.filter((p) => p.answered).length} av ${left.length} har svarat`;
+      minis.replaceChildren(...left.map((p) => parcel(p.style, 'mini' + (p.answered ? ' done' : ''))));
       render();
     },
     destroy() { clearInterval(timer); burning?.cancel(); },
