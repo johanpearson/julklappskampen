@@ -1,0 +1,35 @@
+/* Presentpapper: tjugo olika, ett per spelare. */
+.p0 { --a: #e8283f; --b: #fff4df; }
+.p1 { --a: #1f9e89; --b: #fff4df; }
+.p2 { --a: #ffb627; --b: #b3142e; }
+.p3 { --a: #3f7be0; --b: #d8ecff; }
+.p4 { --a: #f27ba5; --b: #7a1244; }
+.p5 { --a: #7bc950; --b: #14532d; }
+.p6 { --a: #8e5be8; --b: #ffd97a; }
+.p7 { --a: #ff7a2f; --b: #fff4df; }
+.p8 { --a: #0f6e7c; --b: #9fe3cf; }
+.p9 { --a: #fff4df; --b: #e8283f; }
+.p10 { --a: #b3142e; --b: #ffb627; }
+.p11 { --a: #9fe3cf; --b: #0f6e7c; }
+.p12 { --a: #ffe07a; --b: #3f7be0; }
+.p13 { --a: #234a9c; --b: #ffb627; }
+.p14 { --a: #c94fc9; --b: #fff4df; }
+.p15 { --a: #2f8f4e; --b: #ffb627; }
+.p16 { --a: #d8ecff; --b: #e8283f; }
+.p17 { --a: #a4541c; --b: #ffe9c4; }
+.p18 { --a: #5b2a86; --b: #f27ba5; }
+.p19 { --a: #e9e2ff; --b: #5b2a86; }
+.p0, .p5, .p10, .p15 { --wrap: repeating-linear-gradient(45deg,var(--a) 0 14%,var(--b) 14% 21%); }
+.p1, .p6, .p11, .p16 { --wrap: radial-gradient(circle,var(--b) 22%,transparent 24%) 0 0/34% 34%,var(--a); }
+.p2, .p7, .p12, .p17 { --wrap: conic-gradient(var(--b) 25%,transparent 0 50%,var(--b) 0 75%,transparent 0) 0 0/50% 50%,var(--a); }
+.p3, .p8, .p13, .p18 { --wrap: repeating-linear-gradient(0deg,var(--a) 0 18%,var(--b) 18% 26%); }
+.p4, .p9, .p14, .p19 { --wrap: linear-gradient(45deg,var(--b) 25%,transparent 25% 75%,var(--b) 75%) 0 0/40% 40%,var(--a); }
+.parcel {
+  position: relative; display: inline-block; flex: none; width: 1.7em; height: 1.45em; border-radius: .16em;
+  background: var(--wrap); box-shadow: inset 0 -.18em 0 rgb(0 0 0 / .18);
+}
+.parcel::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 41%, var(--ribbon) 41% 59%, transparent 59%), linear-gradient(transparent 40%, var(--ribbon) 40% 58%, transparent 58%); border-radius: inherit; --ribbon: #fffaf0; box-shadow: 0 0 0 1px rgb(28 13 46 / .25); }
+.parcel::after { content: ''; position: absolute; left: 50%; bottom: 96%; width: .95em; height: .42em; transform: translateX(-50%); background: radial-gradient(ellipse at 25% 60%, transparent 30%, #fffaf0 34% 62%, transparent 66%) 0 0/50% 100% no-repeat, radial-gradient(ellipse at 75% 60%, transparent 30%, #fffaf0 34% 62%, transparent 66%) 100% 0/50% 100% no-repeat; }
+.parcel.mini { font-size: .62rem; opacity: .35; transition: opacity .25s, transform .25s; }
+.parcel.mini.done { opacity: 1; transform: translateY(-2px) scale(1.15); }
+.parcel.xl { font-size: 4.2rem; }

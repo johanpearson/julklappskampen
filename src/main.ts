@@ -1,0 +1,122 @@
+import '@fontsource/shrikhand/latin-400.css';
+import '@fontsource/atkinson-hyperlegible/latin-400.css';
+import '@fontsource/atkinson-hyperlegible/latin-700.css';
+import './styles/base.css';
+import './styles/screens.css';
+import type { View } from './game/view';
+import { GuestSession, savedSeat } from './net/guest';
+import { HostSession, savedGame } from './net/host';
+import { cleanCode, validCode } from './net/protocol';
+import type { Session } from './net/session';
+import { save } from './net/storage';
+import { btn, h } from './ui/dom';
+import { finaleScreen } from './ui/finale';
+import { listScreen } from './ui/list';
+import { lobbyScreen } from './ui/lobby';
+import { questionScreen } from './ui/question';
+import { revealScreen } from './ui/reveal';
+import type { Ctx, Screen } from './ui/screen';
+import { startScreen } from './ui/start';
+
+const root = document.getElementById('app')!;
+const toast = h('div', { class: 'toast', role: 'status', hidden: true });
+const practiceMark = h('div', { class: 'practice-mark', hidden: true }, 'Provläge');
+document.body.append(toast, practiceMark);
+
+let screen: Screen | null = null;
+let key = '';
+let session: Session | null = null;
+let error: string | null = null;
+let toastTimer = 0;
+
+const hashCode = () => { const c = cleanCode(location.hash.slice(1)); return validCode(c) ? c : null; };
+const setHash = (c: string) => history.replaceState(null, '', location.pathname + location.search + (c && '#' + c));
+
+function show(k: string, make: () => Screen) {
+  if (k !== key) {
+    screen?.destroy?.();
+    key = k;
+    screen = make();
+    root.replaceChildren(screen.el);
+    window.scrollTo(0, 0);
+  }
+  return screen!;
+}
+
+function setToast(text: string) {
+  window.clearTimeout(toastTimer);
+  if (!text) { toast.hidden = true; return; }
+  // Korta avbrott behöver ingen se.
+  toastTimer = window.setTimeout(() => { toast.textContent = text; toast.hidden = false; }, toast.hidden ? 1500 : 0);
+}
+
+function attach(s: Session) {
+  session = s;
+  error = null;
+  s.subscribe(render);
+  render();
+}
+
+function leave() {
+  session?.leave();
+  session = null;
+  setHash('');
+  render();
+}
+
+const makers: Record<View['phase'], (c: Ctx, v: View) => Screen> = {
+  lobby: lobbyScreen, question: questionScreen, reveal: revealScreen, finale: finaleScreen, list: listScreen,
+};
+
+function render() {
+  if (session?.status.kind === 'fatal') { error = session.status.text; session = null; key = ''; }
+  const st = session?.status;
+  setToast(st?.kind === 'lost' ? st.text : '');
+  practiceMark.hidden = !session?.view?.practice;
+  if (!session) { showStart(); return; }
+
+  if (st?.kind === 'ask' && session instanceof GuestSession) {
+    const guest = session;
+    show('ask', () => ({
+      el: h('main', { class: 'screen center-col' }, h('h1', { class: 'title' }, `Är du samma ${st.name}?`),
+        h('p', { class: 'lead' }, `${st.name} var med i spelet men tappade kontakten.`),
+        btn('Ja, det är jag', () => guest.claim(true), 'btn main big'), btn('Nej, jag är en ny spelare', () => guest.claim(false), 'btn second')),
+    }));
+    return;
+  }
+  const v = session.view;
+  if (!v) {
+    show('connecting', () => ({
+      el: h('main', { class: 'screen center-col' }, h('div', { class: 'spinner' }), h('p', { class: 'title' }, 'Ansluter …'), btn('Avbryt', leave, 'btn quiet')),
+    }));
+    return;
+  }
+  const host = session instanceof HostSession ? session : null;
+  if (host && location.hash !== '#' + v.code) setHash(v.code);
+  const ctx: Ctx = { session, host, leave };
+  const k = v.phase === 'lobby' || v.phase === 'list' ? v.phase : `${v.phase}:${v.serial}`;
+  show(k, () => makers[v.phase](ctx, v)).update?.(v);
+}
+
+function showStart() {
+  const snap = savedGame();
+  show('start:' + (error ?? ''), () => startScreen({
+    code: hashCode(), saved: snap?.state.code ?? null, error,
+    create: (name, practice) => { save('name', name); attach(HostSession.create(name, practice)); },
+    join: (name, code) => { save('name', name); setHash(code); attach(new GuestSession(code, name)); },
+    resume: () => { if (snap) attach(HostSession.resume(snap)); },
+    forget: () => setHash(''),
+  }));
+}
+
+function boot() {
+  const code = hashCode();
+  const snap = savedGame();
+  if (code && snap?.state.code === code) return attach(HostSession.resume(snap));
+  const seat = code && savedSeat(code);
+  if (code && seat) return attach(new GuestSession(code, seat.name));
+  render();
+}
+
+window.addEventListener('hashchange', () => { if (hashCode() !== session?.view?.code) location.reload(); });
+boot();

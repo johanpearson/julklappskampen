@@ -1,0 +1,250 @@
+import { Peer, type DataConnection } from 'peerjs';
+import { Game, HOST, type Deps, type GameState, type Settings } from '../game/state';
+import { viewFor } from '../game/view';
+import { allIds, getQuestion } from '../questions/bank';
+import { selectIds } from '../questions/select';
+import { DEAD_MS, PING_MS, peerId, peerOptions, randomCode, randomToken, type ToGuest, type ToHost } from './protocol';
+import { Session } from './session';
+import { drop, load, save } from './storage';
+
+interface Snapshot { state: GameState; token: string; seats: Record<string, string> }
+interface Link { conn: DataConnection; id: string | null; heard: number }
+
+const MAX_AGE = 12 * 3600 * 1000;
+
+const deps: Deps = {
+  random: Math.random,
+  question: getQuestion,
+  draw: (practice, count, exclude) => selectIds(allIds(practice), practice ? [] : load<string[]>('used', []), count, Math.random, exclude),
+  onUsed: (id) => {
+    if (id.startsWith('p')) return;
+    save('used', [...load<string[]>('used', []).filter((x) => x !== id), id]);
+  },
+};
+
+export function savedGame(): Snapshot | null {
+  const s = load<Snapshot | null>('host', null);
+  return s?.state?.code && Date.now() - s.state.touched < MAX_AGE ? s : null;
+}
+
+export class HostSession extends Session {
+  private peer: Peer | null = null;
+  private links = new Set<Link>();
+  private timers: number[] = [];
+  private lastTick = Date.now();
+  private retry = 0;
+  private closed = false;
+  private everOnline = false;
+
+  private constructor(private game: Game, private token: string, private seats: Record<string, string>) {
+    super();
+    this.timers.push(window.setInterval(() => this.tick(), 200), window.setInterval(() => this.ping(), PING_MS));
+    document.addEventListener('visibilitychange', this.wake);
+    window.addEventListener('online', this.wake);
+    this.changed();
+    this.connect();
+  }
+
+  static create(name: string, practice: boolean) {
+    return new HostSession(Game.create(randomCode(), name, practice, Date.now(), deps), randomToken(), {});
+  }
+
+  static resume(snap: Snapshot) {
+    const game = new Game(snap.state, deps);
+    game.resume(Date.now());
+    const s = new HostSession(game, snap.token, snap.seats);
+    s.everOnline = true;
+    return s;
+  }
+
+  // --- Spelledarens knappar ---
+  start() { return this.act(() => this.game.start(Date.now())); }
+  settings(s: Partial<Settings>) { this.act(() => Object.assign(this.game.state.settings, s)); }
+  practice(on: boolean) { this.act(() => { if (this.game.state.phase === 'lobby') this.game.state.practice = on; }); }
+  addLocal(name: string) { this.act(() => { if (this.game.canJoin() === 'ok') this.game.addPlayer('l' + randomToken().slice(0, 6), name, true); }); }
+  remove(id: string) {
+    for (const l of [...this.links]) if (l.id === id) { this.post(l, { t: 'no', reason: 'kicked' }); l.id = null; }
+    for (const [t, p] of Object.entries(this.seats)) if (p === id) delete this.seats[t];
+    this.act(() => this.game.removePlayer(id, Date.now()));
+  }
+  swap() { return this.act(() => this.game.swapQuestion(Date.now())); }
+  closeNow() { this.act(() => this.game.closeQuestion(Date.now())); }
+  /** `phase` och `serial` skyddar mot dubbeltryck. */
+  next(phase: string, serial: number) {
+    if (this.game.state.phase === phase && this.game.state.serial === serial) this.act(() => this.game.next(Date.now()));
+  }
+  togglePicked(id: string) { this.act(() => this.game.togglePicked(id)); }
+  reset() { this.act(() => this.game.reset(Date.now())); }
+
+  draft(seat: string, value: number | null) {
+    this.game.draft(seat, this.game.state.serial, value);
+    this.store();
+  }
+  lock(seat: string, value: number) {
+    this.act(() => this.game.lock(seat, this.game.state.serial, value, Date.now()));
+  }
+  leave() {
+    this.closed = true;
+    this.timers.forEach(clearInterval);
+    document.removeEventListener('visibilitychange', this.wake);
+    window.removeEventListener('online', this.wake);
+    this.peer?.destroy();
+    drop('host');
+  }
+
+  private act<T>(fn: () => T): T { const r = fn(); this.changed(); return r; }
+
+  private store() {
+    this.game.state.touched = Date.now();
+    save('host', { state: this.game.state, token: this.token, seats: this.seats } satisfies Snapshot);
+  }
+
+  private changed() {
+    this.store();
+    const now = Date.now();
+    // Även spelledarens egen skärm ritas från den filtrerade vyn.
+    this.view = viewFor(this.game, HOST, now);
+    for (const l of this.links) if (l.id) this.post(l, { t: 'view', view: viewFor(this.game, l.id, now) });
+    this.emit();
+  }
+
+  private tick() {
+    const now = Date.now();
+    // Mobilen har sovit: låt gästerna komma tillbaka innan klockan slår.
+    const slept = now - this.lastTick > 4000;
+    this.lastTick = now;
+    if (slept) {
+      this.game.resume(now);
+      for (const l of this.links) l.heard = now;
+      // Signalanslutningen kan vara död utan att webbläsaren märkt det.
+      if (this.peer && !this.peer.destroyed && !this.peer.disconnected) this.peer.disconnect();
+      this.ping();
+    }
+    if (this.game.tick(now) || slept) this.changed();
+  }
+
+  private ping() {
+    const now = Date.now();
+    let changed = false;
+    for (const l of [...this.links]) {
+      if (now - l.heard > DEAD_MS) { this.unlink(l); changed = true; } else this.post(l, { t: 'ping' });
+    }
+    const live = new Set([...this.links].map((l) => l.id));
+    for (const p of this.game.state.players) if (this.game.setConnected(p.id, live.has(p.id) || p.id === HOST, now)) changed = true;
+    if (changed) this.changed();
+  }
+
+  private post(l: Link, m: ToGuest) { if (l.conn.open) try { l.conn.send(m); } catch { /* pingen städar bort länken */ } }
+  private unlink(l: Link) { this.links.delete(l); try { l.conn.close(); } catch { /* redan stängd */ } }
+
+  // --- Anslutning ---
+  private wake = () => {
+    if (document.visibilityState !== 'visible' || this.closed) return;
+    this.tick();
+    if (!this.peer || this.peer.destroyed || this.peer.disconnected) this.schedule(0);
+  };
+
+  private reconnectTimer = 0;
+  private schedule(delay = Math.min(5000, 600 * 2 ** this.retry)) {
+    if (this.closed) return;
+    window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = window.setTimeout(() => this.connect(), delay);
+    this.retry++;
+  }
+
+  private lost() {
+    this.setStatus({
+      kind: 'lost',
+      text: this.links.size
+        ? 'Spelet rullar på, men nya spelare kan inte ansluta just nu. Försöker igen …'
+        : 'Ingen kontakt med nätet. Försöker igen … Ni kan alltid spela på den här mobilen: lägg till spelare utan mobil.',
+    });
+  }
+
+  private connect() {
+    if (this.closed) return;
+    const old = this.peer;
+    if (old && !old.destroyed) {
+      if (!old.disconnected) return;
+      if (this.everOnline) { try { old.reconnect(); return; } catch { /* bygg om nedan */ } }
+      old.destroy();
+    }
+    let peer: Peer;
+    try {
+      peer = new Peer(peerId(this.game.state.code), { ...peerOptions(), token: this.token });
+    } catch {
+      this.lost();
+      return;
+    }
+    this.peer = peer;
+    peer.on('open', () => {
+      this.everOnline = true;
+      this.retry = 0;
+      this.setStatus({ kind: 'ok' });
+    });
+    peer.on('connection', (c) => this.accept(c));
+    peer.on('disconnected', () => {
+      if (this.peer !== peer || this.closed) return;
+      this.lost();
+      this.schedule();
+    });
+    peer.on('error', (e) => {
+      if (this.peer !== peer || this.closed) return;
+      if (e.type === 'unavailable-id' && !this.everOnline) {
+        this.game.state.code = randomCode();
+        peer.destroy();
+        this.changed();
+        this.schedule(50);
+      } else if (e.type === 'browser-incompatible') {
+        this.setStatus({ kind: 'lost', text: 'Den här webbläsaren kan inte ansluta till andra mobiler. Använd Safari eller Chrome, eller spela på en enda telefon.' });
+      } else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id'].includes(e.type)) {
+        this.lost();
+        this.schedule();
+      }
+    });
+  }
+
+  private accept(conn: DataConnection) {
+    const link: Link = { conn, id: null, heard: Date.now() };
+    this.links.add(link);
+    conn.on('data', (d) => {
+      link.heard = Date.now();
+      const m = d as ToHost;
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'hello') this.hello(link, m);
+      else if (m.t === 'bye') { const id = link.id; this.unlink(link); if (id && this.game.state.phase === 'lobby') this.remove(id); }
+      else if (!link.id || (m.t !== 'draft' && m.t !== 'lock')) return;
+      else {
+        const value = typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null;
+        if (m.t === 'draft') { this.game.draft(link.id, m.serial, value); this.store(); }
+        else if (this.game.lock(link.id, m.serial, value, Date.now())) this.changed();
+      }
+    });
+    conn.on('close', () => {
+      if (!this.links.delete(link) || !link.id) return;
+      if ([...this.links].some((l) => l.id === link.id)) return;
+      if (this.game.setConnected(link.id, false, Date.now())) this.changed();
+    });
+  }
+
+  private hello(link: Link, m: Extract<ToHost, { t: 'hello' }>) {
+    const token = String(m.token);
+    const name = String(m.name ?? '');
+    let id: string | undefined = this.seats[token];
+    if (!id || !this.game.player(id)) {
+      const lost = this.game.findLost(name);
+      if (lost && m.mine === undefined) return this.post(link, { t: 'ask', name: lost.name });
+      if (lost && m.mine) id = lost.id;
+      else {
+        const can = this.game.canJoin();
+        if (can !== 'ok') return this.post(link, { t: 'no', reason: can });
+        id = this.game.addPlayer('g' + randomToken().slice(0, 6), name, false).id;
+      }
+      this.seats[token] = id;
+    }
+    for (const l of [...this.links]) if (l !== link && l.id === id) this.unlink(l);
+    link.id = id;
+    this.game.setConnected(id, true, Date.now());
+    this.changed();
+  }
+}
