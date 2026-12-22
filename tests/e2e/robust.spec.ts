@@ -104,38 +104,14 @@ test('ny webbläsare med samma namn kan ta tillbaka sin plats, dubbletter får e
   await close(host, anna2, again);
 });
 
-test('hela spelet på en enda telefon utan nät', async ({ browser }) => {
+test('sidan och det sparade spelet öppnas även utan nät', async ({ browser }) => {
   const host = await phone(browser, 'Leda');
-  await createGame(host);
+  const code = await createGame(host);
   const p = host.page;
   await p.waitForFunction(async () => (await caches.keys()).length > 0 && (await (await caches.open('julklappskampen')).keys()).length > 4);
   await host.ctx.setOffline(true);
   await p.reload();
-  await p.getByText('Lägg till spelare utan mobil').click();
-  for (const n of ['Morfar', 'Lillan']) {
-    await p.getByLabel('Namn på spelare utan mobil').fill(n);
-    await p.getByRole('button', { name: 'Lägg till', exact: true }).click();
-  }
-  await p.getByRole('button', { name: 'Starta spelet' }).click();
-  let left = ['Leda', 'Morfar', 'Lillan'];
-  while (left.length > 1) {
-    for (const [i, n] of left.entries()) {
-      await p.getByRole('button', { name: `Jag är ${n}` }).click();
-      await expect(p.locator('#guess')).toHaveValue('');
-      await expect(p.locator('.clock')).toBeHidden();
-      await guess(host, String(i * 7 + 1));
-    }
-    await expect(p.locator('.guess-row')).toHaveCount(left.length);
-    const name = await p.locator('.guess-row.winner .who').textContent();
-    left = left.filter((n) => n !== name);
-    await p.getByRole('button', { name: 'Till klappen' }).click();
-    await p.getByRole('button', { name: /Jag har valt!|Klappen är vald/ }).click();
-  }
-  await expect(p.getByText(/[Ss]ista klappen/)).toBeVisible();
-  await p.reload();
-  await expect(p.getByText(/[Ss]ista klappen/)).toBeVisible();
-  await p.getByRole('button', { name: /Jag har valt!|Klappen är vald/ }).click();
-  await expect(p.locator('.order-row')).toHaveCount(3);
+  await expect(p.getByTestId('code')).toHaveText(code);
   await close(host);
 });
 

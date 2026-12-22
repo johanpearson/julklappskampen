@@ -31,7 +31,6 @@
 .panel summary::after { content: '+'; font-size: 1.6rem; color: var(--saffron); }
 .panel[open] summary::after { content: '−'; }
 .panel[open] { padding-bottom: 1rem; }
-.panel .row { margin-top: .6rem; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 0; }
 .setting.col { flex-direction: column; align-items: stretch; gap: .5rem; }
 .setting small { display: block; color: #d9c5dd; }
@@ -68,13 +67,8 @@
 .host-tools { display: flex; justify-content: space-between; gap: .5rem; }
 .host-tools .btn { min-height: 44px; }
 .question:has(.locked) .answer-area { flex: 1; justify-content: center; }
-.locked, .handover { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .7rem; padding: 1.4rem 0; }
+.locked { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .7rem; padding: 1.4rem 0; }
 .locked .title { font-size: 2.6rem; color: var(--saffron); }
-.handing .q-mid { display: none; }
-.handing .answer-area { flex: 1; justify-content: center; }
-.handover .btn { width: 100%; margin-top: .5rem; }
-.handover .parcel { margin: 2rem 0 .6rem; }
-.handover .title { font-size: 2.1rem; }
 
 /* --- Avslöjande --- */
 .reveal { height: 100vh; height: 100dvh; min-height: 0; gap: .7rem; }

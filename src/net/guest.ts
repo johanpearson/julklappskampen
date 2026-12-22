@@ -54,8 +54,8 @@ export class GuestSession extends Session {
     this.connect();
   }
 
-  draft(_seat: string, value: number | null) { this.answer('draft', value); }
-  lock(_seat: string, value: number) { this.answer('lock', value); }
+  draft(value: number | null) { this.answer('draft', value); }
+  lock(value: number) { this.answer('lock', value); }
   picked() { if (this.view?.phase === 'pick') this.send({ t: 'picked', serial: this.view.serial }); }
   private answer(t: 'draft' | 'lock', value: number | null) {
     if (this.view?.phase !== 'question') return;

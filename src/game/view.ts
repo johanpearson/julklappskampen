@@ -6,7 +6,6 @@ export interface ViewPlayer {
   id: string;
   name: string;
   style: number;
-  local: boolean;
   connected: boolean;
   answered: boolean;
   /** Har vunnit och är ute. */
@@ -20,7 +19,6 @@ export interface View {
   practice: boolean;
   me: string;
   settings: Settings;
-  timed: boolean;
   players: ViewPlayer[];
   /** En omgång per spelare. Den sista klappen delas ut utan fråga. */
   round: number;
@@ -38,9 +36,9 @@ export interface View {
 export function viewFor(game: Game, me: string, now: number): View {
   const s = game.state;
   const v: View = {
-    code: s.code, phase: s.phase, practice: s.practice, me, settings: s.settings, timed: game.seconds !== null,
+    code: s.code, phase: s.phase, practice: s.practice, me, settings: s.settings,
     players: s.players.map((p) => ({
-      id: p.id, name: p.name, style: p.style, local: p.local, connected: p.connected || p.id === HOST, answered: game.isLocked(p.id), out: game.isOut(p.id),
+      id: p.id, name: p.name, style: p.style, connected: p.connected || p.id === HOST, answered: game.isLocked(p.id), out: game.isOut(p.id),
     })),
     round: Math.min(s.players.length, s.order.length + (s.phase === 'pick' || s.phase === 'done' ? 0 : 1)), total: s.players.length, order: s.order, serial: s.serial,
     elapsed: now - s.phaseStart,

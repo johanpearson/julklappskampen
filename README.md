@@ -13,8 +13,6 @@ En webbapp för mobilen som avgör turordningen i julklappsutlottningen. Alla gi
 
 Mobildata eller wifi går lika bra. Strular det ena, byt till det andra och ladda om sidan.
 
-Utan nätverk: lägg till alla under **Lägg till spelare utan mobil** och skicka runt en telefon.
-
 Testa gärna först med **Prova i provläge**. Då används låtsasfrågor och de riktiga sparas.
 
 ## Utveckla

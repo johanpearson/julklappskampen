@@ -68,7 +68,6 @@ export class HostSession extends Session {
   start() { return this.act(() => this.game.start(Date.now())); }
   settings(s: Partial<Settings>) { this.act(() => Object.assign(this.game.state.settings, s)); }
   practice(on: boolean) { this.act(() => { if (this.game.state.phase === 'lobby') this.game.state.practice = on; }); }
-  addLocal(name: string) { this.act(() => { if (this.game.canJoin() === 'ok') this.game.addPlayer('l' + randomToken().slice(0, 6), name, true); }); }
   remove(id: string) {
     for (const l of [...this.links]) if (l.id === id) { this.post(l, { t: 'no', reason: 'kicked' }); l.id = null; }
     for (const [t, p] of Object.entries(this.seats)) if (p === id) delete this.seats[t];
@@ -83,12 +82,12 @@ export class HostSession extends Session {
   picked() { this.next('pick', this.game.state.serial); }
   reset() { this.act(() => this.game.reset(Date.now())); }
 
-  draft(seat: string, value: number | null) {
-    this.game.draft(seat, this.game.state.serial, value);
+  draft(value: number | null) {
+    this.game.draft(HOST, this.game.state.serial, value);
     this.store();
   }
-  lock(seat: string, value: number) {
-    this.act(() => this.game.lock(seat, this.game.state.serial, value, Date.now()));
+  lock(value: number) {
+    this.act(() => this.game.lock(HOST, this.game.state.serial, value, Date.now()));
   }
   leave() {
     this.closed = true;
@@ -221,7 +220,7 @@ export class HostSession extends Session {
       kind: 'lost',
       text: this.links.size
         ? 'Spelet rullar på, men nya spelare kan inte ansluta just nu. Försöker igen …'
-        : 'Ingen kontakt med nätet. Försöker igen … Ni kan alltid spela på den här mobilen: lägg till spelare utan mobil.',
+        : 'Ingen kontakt med nätet. Försöker igen …',
     });
   }
 
@@ -261,7 +260,7 @@ export class HostSession extends Session {
         this.listen();
         this.schedule(50);
       } else if (e.type === 'browser-incompatible') {
-        this.setStatus({ kind: 'lost', text: 'Den här webbläsaren kan inte ansluta till andra mobiler. Använd Safari eller Chrome, eller spela på en enda telefon.' });
+        this.setStatus({ kind: 'lost', text: 'Den här webbläsaren kan inte ansluta till andra mobiler. Använd Safari eller Chrome.' });
       } else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id'].includes(e.type)) {
         this.lost();
         this.schedule();
@@ -307,7 +306,7 @@ export class HostSession extends Session {
       else {
         const can = this.game.canJoin();
         if (can !== 'ok') return this.post(link, { t: 'no', reason: can });
-        id = this.game.addPlayer('g' + randomToken().slice(0, 6), name, false).id;
+        id = this.game.addPlayer('g' + randomToken().slice(0, 6), name).id;
       }
       this.seats[token] = id;
     }

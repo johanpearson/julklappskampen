@@ -8,8 +8,6 @@ export interface Player {
   name: string;
   /** Vilket presentpapper spelaren har. */
   style: number;
-  /** Gissar på spelledarens telefon. */
-  local: boolean;
   connected: boolean;
   lostAt: number;
 }
@@ -68,7 +66,7 @@ export class Game {
       code, practice, phase: 'lobby', settings: { seconds: 30 }, players: [], questionIds: [],
       serial: 0, deadline: null, phaseStart: now, guesses: {}, drafts: {}, winner: null, order: [], touched: now,
     }, deps);
-    g.addPlayer(HOST, hostName, false);
+    g.addPlayer(HOST, hostName);
     return g;
   }
 
@@ -79,13 +77,10 @@ export class Game {
   /** De som fortfarande tävlar om en klapp. */
   get active() { return this.state.players.filter((p) => !this.isOut(p.id)); }
 
-  /** Tidsgränsen är avstängd när någon gissar på spelledarens telefon. */
-  get seconds() { return this.active.some((p) => p.local) ? null : this.state.settings.seconds; }
-
   /** En frånkopplad spelare med samma namn, som kan vara samma person på nytt. */
   findLost(name: string) {
     const n = fold(cleanName(name));
-    return this.state.players.find((p) => !p.local && p.id !== HOST && !p.connected && fold(p.name) === n);
+    return this.state.players.find((p) => p.id !== HOST && !p.connected && fold(p.name) === n);
   }
 
   canJoin(): 'ok' | 'full' | 'late' {
@@ -93,7 +88,7 @@ export class Game {
     return this.state.players.length >= MAX_PLAYERS ? 'full' : 'ok';
   }
 
-  addPlayer(id: string, rawName: string, local: boolean): Player {
+  addPlayer(id: string, rawName: string): Player {
     const base = cleanName(rawName) || 'Gäst';
     const taken = new Set(this.state.players.map((p) => fold(p.name)));
     let name = base;
@@ -101,7 +96,7 @@ export class Game {
     const styles = new Set(this.state.players.map((p) => p.style));
     let style = 0;
     while (styles.has(style)) style++;
-    const p: Player = { id, name, style, local, connected: true, lostAt: 0 };
+    const p: Player = { id, name, style, connected: true, lostAt: 0 };
     this.state.players.push(p);
     return p;
   }
@@ -117,7 +112,7 @@ export class Game {
 
   setConnected(id: string, on: boolean, now: number) {
     const p = this.player(id);
-    if (!p || p.local || p.connected === on) return false;
+    if (!p || p.connected === on) return false;
     p.connected = on;
     p.lostAt = on ? 0 : now;
     return true;
@@ -154,7 +149,7 @@ export class Game {
     s.guesses = {};
     s.drafts = {};
     s.winner = null;
-    s.deadline = this.seconds === null ? null : now + this.seconds * 1000 + INTRO_MS;
+    s.deadline = s.settings.seconds === null ? null : now + s.settings.seconds * 1000 + INTRO_MS;
     this.deps.onUsed(this.question().id);
   }
 
@@ -243,7 +238,7 @@ export class Game {
   /** Efter omladdning eller sömn: ge gästerna tid att ansluta igen innan klockan slår. */
   resume(now: number) {
     const s = this.state;
-    for (const p of s.players) if (!p.local && p.id !== HOST) { p.connected = false; p.lostAt = now; }
+    for (const p of s.players) if (p.id !== HOST) { p.connected = false; p.lostAt = now; }
     if (s.deadline !== null) s.deadline = Math.max(s.deadline, now + RESUME_MS);
   }
 

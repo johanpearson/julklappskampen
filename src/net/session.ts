@@ -16,8 +16,8 @@ export abstract class Session {
   protected emit() { for (const fn of [...this.listeners]) fn(); }
   protected setStatus(s: Status) { this.status = s; this.emit(); }
 
-  abstract draft(seat: string, value: number | null): void;
-  abstract lock(seat: string, value: number): void;
+  abstract draft(value: number | null): void;
+  abstract lock(value: number): void;
   /** Vinnaren meddelar att klappen är vald. */
   abstract picked(): void;
   /** Lämnar spelet och släpper anslutningen. */

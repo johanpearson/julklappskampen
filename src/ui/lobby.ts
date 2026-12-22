@@ -1,6 +1,6 @@
 import { sfx } from '../fx/sound';
 import type { View } from '../game/view';
-import { HOST, MAX_PLAYERS } from '../game/state';
+import { HOST } from '../game/state';
 import { joinUrl } from '../net/protocol';
 import { btn, confirmBtn, h } from './dom';
 import { playerTag } from './parcel';
@@ -23,7 +23,6 @@ export function lobbyScreen(ctx: Ctx): Screen {
       if (old) { old.classList.toggle('away', !p.connected); continue; }
       const el = playerTag(p,
         p.id === v.me && h('small', {}, 'du'),
-        p.local && h('small', {}, 'utan mobil'),
         !!host && p.id !== HOST && confirmBtn('×', 'Ta bort?', () => host.remove(p.id), 'x'),
       );
       el.querySelector('.x')?.setAttribute('aria-label', `Ta bort ${p.name}`);
@@ -51,7 +50,7 @@ export function lobbyScreen(ctx: Ctx): Screen {
       ),
       update(v) {
         players(v);
-        info.textContent = `${RULE} ${v.timed ? `${v.settings.seconds} sekunder per fråga.` : 'Ingen tidsgräns.'}`;
+        info.textContent = `${RULE} ${v.settings.seconds ? `${v.settings.seconds} sekunder per fråga.` : 'Ingen tidsgräns.'}`;
       },
     };
   }
@@ -75,28 +74,13 @@ export function lobbyScreen(ctx: Ctx): Screen {
   const start = btn('Starta spelet', () => { if (!host.start()) startHint.textContent = 'Ni behöver vara minst två spelare.'; }, 'btn main big');
   const startHint = h('p', { class: 'muted center' });
 
-  // Spelare utan mobil
-  const localName = h('input', { class: 'field', maxlength: 16, placeholder: 'Namn', 'aria-label': 'Namn på spelare utan mobil', autocapitalize: 'words' });
-  const localForm = h('form', {
-    class: 'row', onsubmit: (e: Event) => {
-      e.preventDefault();
-      if (!localName.value.trim()) return localName.focus();
-      host.addLocal(localName.value);
-      localName.value = '';
-    },
-  }, localName, h('button', { class: 'btn second small' }, 'Lägg till'));
-  const locals = h('details', { class: 'panel' }, h('summary', {}, 'Lägg till spelare utan mobil'),
-    h('p', { class: 'muted' }, 'De gissar på din mobil. Då finns ingen tidsgräns.'), localForm);
-
   // Inställningar
   const times = ([[15, '15 s'], [30, '30 s'], [60, '60 s'], [null, 'Ingen']] as const).map(([sec, label]) =>
     ({ sec, el: btn(label, () => host.settings({ seconds: sec }), 'seg') }));
   const practice = h('input', { type: 'checkbox', role: 'switch', id: 'practice', class: 'switch', onchange: () => host.practice(practice.checked) });
-  const timeNote = h('p', { class: 'muted' }, 'Tidsgränsen är avstängd när någon spelar utan mobil.');
   const summary = h('summary', {});
   const settings = h('details', { class: 'panel' }, summary,
     h('div', { class: 'setting col' }, h('span', {}, 'Tid per fråga'), h('div', { class: 'segs', role: 'group', 'aria-label': 'Tid per fråga' }, ...times.map((t) => t.el))),
-    timeNote,
     h('label', { class: 'setting', for: 'practice' }, h('span', {}, 'Provläge', h('small', {}, 'Låtsasfrågor. De riktiga sparas.')), practice),
   );
 
@@ -104,19 +88,17 @@ export function lobbyScreen(ctx: Ctx): Screen {
     el: h('main', { class: 'screen lobby' }, poster, heading, list,
       h('div', { class: 'start-bar' }, start, startHint),
       h('p', { class: 'muted center' }, RULE),
-      locals, settings,
+      settings,
       confirmBtn('Avsluta spelet', 'Säker? Tryck igen', ctx.leave)),
     update(v) {
       players(v);
       drawPoster(v.code);
       const s = v.settings;
-      for (const t of times) { t.el.setAttribute('aria-pressed', String(v.timed ? t.sec === s.seconds : t.sec === null)); t.el.disabled = v.players.some((p) => p.local); }
-      timeNote.hidden = !v.players.some((p) => p.local);
+      for (const t of times) t.el.setAttribute('aria-pressed', String(t.sec === s.seconds));
       practice.checked = v.practice;
       start.classList.toggle('waiting', v.players.length < 2);
       if (v.players.length > 1) startHint.textContent = '';
-      localForm.hidden = v.players.length >= MAX_PLAYERS;
-      summary.textContent = `Inställningar: ${v.timed ? `${s.seconds} sekunder per fråga` : 'ingen tidsgräns'}`;
+      summary.textContent = `Inställningar: ${s.seconds ? `${s.seconds} sekunder per fråga` : 'ingen tidsgräns'}`;
     },
   };
 }

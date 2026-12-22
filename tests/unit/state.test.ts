@@ -15,8 +15,8 @@ const deps = (): Deps => ({
 beforeEach(() => {
   used = [];
   game = Game.create('BCDF', 'Leda', true, 0, deps());
-  game.addPlayer('a', 'Anna', false);
-  game.addPlayer('b', 'Bo', false);
+  game.addPlayer('a', 'Anna');
+  game.addPlayer('b', 'Bo');
 });
 const s = () => game.state;
 const all = (v = 5, now = 10) => { for (const p of [...s().players]) game.lock(p.id, s().serial, v, now); };
@@ -26,8 +26,8 @@ describe('lobby', () => {
     expect(Game.create('X', 'Solo', true, 0, deps()).start(0)).toBe(false);
   });
   it('skiljer på dubbletter av namn', () => {
-    expect(game.addPlayer('c', ' anna ', false).name).toBe('anna 2');
-    expect(game.addPlayer('d', 'Anna', false).name).toBe('Anna 3');
+    expect(game.addPlayer('c', ' anna ').name).toBe('anna 2');
+    expect(game.addPlayer('d', 'Anna').name).toBe('Anna 3');
   });
   it('hittar en tappad spelare med samma namn', () => {
     expect(game.findLost('anna')).toBeUndefined();
@@ -35,7 +35,7 @@ describe('lobby', () => {
     expect(game.findLost(' ANNA')?.id).toBe('a');
   });
   it('begränsar antalet spelare', () => {
-    for (let i = 3; i < MAX_PLAYERS; i++) game.addPlayer(`z${i}`, 'Z', false);
+    for (let i = 3; i < MAX_PLAYERS; i++) game.addPlayer(`z${i}`, 'Z');
     expect(game.canJoin()).toBe('full');
   });
 });
@@ -90,13 +90,15 @@ describe('fråga', () => {
   });
 });
 
-describe('spelare utan mobil', () => {
-  it('stänger av tidsgränsen', () => {
-    game.addPlayer('l', 'Lokal', true);
+describe('utan tidsgräns', () => {
+  it('väntar tills alla har svarat', () => {
+    s().settings.seconds = null;
     game.start(0);
     expect(s().deadline).toBeNull();
     game.tick(1e9);
     expect(s().phase).toBe('question');
+    all();
+    expect(s().phase).toBe('reveal');
   });
 });
 
@@ -157,16 +159,9 @@ describe('utslagning', () => {
     game.start(0);
     for (let i = 0; i < 8; i++) { game.closeQuestion(1); game.next(2); expect(s().phase).toBe('question'); }
   });
-  it('slår på klockan igen när de utan mobil är ute', () => {
-    game.addPlayer('l', 'Lokal', true);
-    game.start(0);
-    win('l');
-    game.next(20);
-    expect(s().deadline).not.toBeNull();
-  });
   it('den som kommer sent är med i kampen om resten', () => {
     game.start(0); win('a');
-    game.addPlayer('sen', 'Sen', false);
+    game.addPlayer('sen', 'Sen');
     game.next(20);
     expect(game.active.map((p) => p.id)).toEqual([HOST, 'b', 'sen']);
   });
