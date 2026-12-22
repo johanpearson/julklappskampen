@@ -11,7 +11,7 @@ export type ToGuest =
   | { t: 'view'; view: View }
   /** Namnet tillhör någon som tappat kontakten. Är det samma person? */
   | { t: 'ask'; name: string }
-  | { t: 'no'; reason: 'full' | 'late' | 'kicked' }
+  | { t: 'no'; reason: 'full' | 'late' | 'kicked' | 'ended' }
   | { t: 'ping' };
 
 export const PING_MS = 2000;

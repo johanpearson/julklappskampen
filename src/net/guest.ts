@@ -13,6 +13,7 @@ export const savedSeat = (code: string): Saved | null => {
 const NO = {
   full: 'Spelet är fullt. Be spelledaren lägga till dig på sin mobil.',
   late: 'Omgången är redan avgjord. Vänta tills spelledaren startar en ny och försök igen.',
+  ended: 'Spelledaren har avslutat spelet. Tack för den här gången!',
   kicked: 'Spelledaren har tagit bort dig ur spelet. Gå med igen om det blev fel.',
 };
 
@@ -144,7 +145,7 @@ export class GuestSession extends Session {
     if (m.t === 'ping') return;
     if (m.t === 'ask') return this.setStatus({ kind: 'ask', name: m.name });
     if (m.t === 'no') {
-      if (m.reason === 'kicked') drop('seat.' + this.code);
+      if (m.reason === 'kicked' || m.reason === 'ended') drop('seat.' + this.code);
       return this.fail(NO[m.reason]);
     }
     const fresh = this.status.kind !== 'ok';

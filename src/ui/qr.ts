@@ -20,6 +20,6 @@ export function qrSvg(text: string, label: string): SVGSVGElement {
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', label);
   svg.setAttribute('shape-rendering', 'crispEdges');
-  svg.innerHTML = `<path fill="#fff" d="M0 0h${n + 6}v${n + 6}H0z"/><path fill="#1c0d2e" d="${d}"/>`;
+  svg.innerHTML = `<path fill="#fff4df" d="M0 0h${n + 6}v${n + 6}H0z"/><path fill="#1c0d2e" d="${d}"/>`;
   return svg;
 }

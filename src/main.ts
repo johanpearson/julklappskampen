@@ -3,7 +3,11 @@ import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
 import './styles/base.css';
 import './styles/screens.css';
+import './styles/fx.css';
+import { backdrop, setScene } from './fx/backdrop';
 import { keepAwake } from './fx/device';
+import { startSnow } from './fx/snow';
+import { setShow, sfx, soundOn, toggleSound } from './fx/sound';
 import type { View } from './game/view';
 import { GuestSession, savedSeat } from './net/guest';
 import { HostSession, savedGame } from './net/host';
@@ -21,8 +25,17 @@ import { startScreen } from './ui/start';
 
 const root = document.getElementById('app')!;
 const toast = h('div', { class: 'toast', role: 'status', hidden: true });
-const practiceMark = h('div', { class: 'practice-mark', hidden: true }, 'Provläge');
-document.body.append(toast, practiceMark);
+const practiceMark = h('div', { class: 'practice-mark', hidden: true }, 'Provläge: låtsasfrågor');
+const sound = btn('', () => { toggleSound(); drawSound(); }, 'sound');
+function drawSound() {
+  const on = soundOn();
+  sound.setAttribute('aria-label', on ? 'Stäng av ljudet' : 'Sätt på ljudet');
+  sound.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l6 5V4L7 9z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="${on ? 'M16 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13' : 'm16 9 6 6m0-6-6 6'}"/></svg>`;
+}
+drawSound();
+document.body.append(toast, practiceMark, sound);
+startSnow();
+backdrop();
 
 let screen: Screen | null = null;
 let key = '';
@@ -48,7 +61,7 @@ function setToast(text: string) {
   window.clearTimeout(toastTimer);
   if (!text) { toast.hidden = true; return; }
   // Korta avbrott behöver ingen se.
-  toastTimer = window.setTimeout(() => { toast.textContent = text; toast.hidden = false; }, toast.hidden ? 1500 : 0);
+  toastTimer = window.setTimeout(() => { toast.replaceChildren(text, ...(session instanceof GuestSession ? [btn('Till startsidan', leave, 'toast-btn')] : [])); toast.hidden = false; }, toast.hidden ? 1500 : 0);
 }
 
 function attach(s: Session) {
@@ -74,7 +87,10 @@ function render() {
   const st = session?.status;
   setToast(st?.kind === 'lost' ? st.text : '');
   practiceMark.hidden = !session?.view?.practice;
+  document.body.toggleAttribute('data-practice', !practiceMark.hidden);
   keepAwake(!!session);
+  setShow(session instanceof HostSession);
+  setScene(session?.view?.phase ?? 'start');
   if (!session) { showStart(); return; }
 
   if (st?.kind === 'ask' && session instanceof GuestSession) {
@@ -96,6 +112,7 @@ function render() {
   const host = session instanceof HostSession ? session : null;
   if (host && location.hash !== '#' + v.code) setHash(v.code);
   const ctx: Ctx = { session, host, leave };
+  if (v.phase === 'question' && v.round === 0 && key === 'lobby') sfx.start();
   const k = v.phase === 'lobby' || v.phase === 'list' ? v.phase : `${v.phase}:${v.serial}`;
   show(k, () => makers[v.phase](ctx, v)).update?.(v);
 }

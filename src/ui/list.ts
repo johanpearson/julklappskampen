@@ -1,3 +1,5 @@
+import { buzz } from '../fx/device';
+import { sfx } from '../fx/sound';
 import type { View } from '../game/view';
 import { btn, confirmBtn, h } from './dom';
 import { parcel } from './parcel';
@@ -7,6 +9,7 @@ export function listScreen(ctx: Ctx, first: View): Screen {
   const { host } = ctx;
   const place = first.finale!.order.findIndex((o) => o.id === first.me) + 1;
   const now = h('p', { class: 'now title', 'aria-live': 'polite' });
+  let turn = '';
   const rows = h('ol', { class: 'order' });
   return {
     el: h('main', { class: 'screen list' + (host ? '' : ' guest-view') },
@@ -21,6 +24,8 @@ export function listScreen(ctx: Ctx, first: View): Screen {
       const order = v.finale!.order;
       const cur = order.find((o) => !picked.includes(o.id));
       const nameOf = (id: string) => v.players.find((p) => p.id === id)?.name ?? '';
+      if (cur && cur.id !== turn) { if (cur.id === v.me) { sfx.myTurn(); buzz([120, 80, 200]); } turn = cur.id; }
+      now.classList.toggle('mine', cur?.id === v.me);
       now.textContent = !cur ? 'Alla har valt. God jul!' : cur.id === v.me ? 'Nu är det din tur!' : `Nu väljer ${nameOf(cur.id)}`;
       rows.replaceChildren(...order.map((o, i) => {
         const p = v.players.find((x) => x.id === o.id);

@@ -14,7 +14,7 @@ export async function createGame(p: Phone): Promise<string> {
   await p.page.goto('./');
   await p.page.getByLabel('Vad heter du?').fill(p.name);
   await p.page.getByRole('button', { name: /provläge/ }).click();
-  await expect(p.page.getByText('Provläge', { exact: true }).first()).toBeVisible();
+  await expect(p.page.locator('.practice-mark')).toBeVisible();
   // Koden kan bytas om den är upptagen: vänta tills anslutningen är klar.
   await p.page.waitForTimeout(500);
   return (await p.page.getByTestId('code').textContent())!;

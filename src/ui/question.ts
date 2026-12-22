@@ -1,3 +1,6 @@
+import { buzz } from '../fx/device';
+import { animate } from '../fx/motion';
+import { sfx } from '../fx/sound';
 import { formatNumber, groupTyping, parseGuess } from '../game/number';
 import { HOST } from '../game/state';
 import type { View } from '../game/view';
@@ -18,7 +21,10 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
   let mode = '';
 
   const secs = h('span', { class: 'secs' });
-  const clock = h('div', { class: 'clock', role: 'timer' }, secs);
+  const candle = h('div', { class: 'candle' }, h('i', { class: 'halo' }), h('i', { class: 'flame' }), h('i', { class: 'wick' }), h('i', { class: 'wax' }));
+  const clock = h('div', { class: 'clock', role: 'timer' }, h('div', { class: 'candle-box' }, candle), h('i', { class: 'holder' }), secs);
+  let burning: Animation | null = null;
+  let lastSec = -1;
   const answered = h('p', { class: 'answered', 'aria-live': 'polite' });
   const minis = h('div', { class: 'minis' });
   const area = h('section', { class: 'answer-area' });
@@ -50,6 +56,7 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
       input.value = k === '⌫' ? input.value.replace(/\s/g, '').slice(0, -1) : input.value + (k === ',' && !input.value ? '0,' : k);
       input.setSelectionRange(input.value.length, input.value.length);
       changed();
+      sfx.key();
     };
     const pad = h('div', { class: 'pad' }, ...['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫'].map((k) =>
       h('button', {
@@ -63,6 +70,8 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
         e.preventDefault();
         const v = parseGuess(input.value);
         if (v === null) { hint.textContent = 'Skriv en siffra först.'; return; }
+        sfx.lock();
+        buzz(35);
         session.lock(who, v);
         if (!host) { lockBtn.disabled = true; lockBtn.textContent = 'Skickar …'; pad.inert = input.readOnly = true; }
       },
@@ -107,6 +116,13 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
     if (endsAt === null) return;
     const left = endsAt - Date.now();
     secs.textContent = String(Math.max(0, Math.min(Math.ceil(left / 1000), duration / 1000)));
+    const s = Math.ceil(left / 1000);
+    if (s !== lastSec) {
+      lastSec = s;
+      el.classList.toggle('urgent', s <= 10 && s > 0);
+      el.classList.toggle('frantic', s <= 5 && s > 0);
+      if (s <= 10 && s > 0) { sfx.heart(); if (seat) buzz(s <= 5 ? [35, 90, 35] : 25); }
+    }
     // Tiden är ute: skicka det som hunnit skrivas in.
     if (left <= 0 && !sentAtEnd) {
       sentAtEnd = true;
@@ -121,11 +137,15 @@ export function questionScreen(ctx: Ctx, first: View): Screen {
       view = v;
       endsAt = v.remaining === null ? null : Date.now() + v.remaining;
       clock.hidden = endsAt === null;
+      if (endsAt !== null && !burning) {
+        burning = animate(candle, [{ transform: 'translateY(0)' }, { transform: 'translateY(86%)' }], { duration: Math.max(duration, 1000), fill: 'both' });
+      }
+      if (burning && v.remaining !== null) burning.currentTime = Math.max(0, duration - v.remaining);
       const done = v.players.filter((p) => p.answered).length;
       answered.textContent = `${done} av ${v.players.length} har svarat`;
       minis.replaceChildren(...v.players.map((p) => parcel(p.style, 'mini' + (p.answered ? ' done' : ''))));
       render();
     },
-    destroy() { clearInterval(timer); },
+    destroy() { clearInterval(timer); burning?.cancel(); },
   };
 }

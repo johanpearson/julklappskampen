@@ -1,3 +1,4 @@
+import { sfx } from '../fx/sound';
 import type { View } from '../game/view';
 import { HOST, MAX_PLAYERS } from '../game/state';
 import { joinUrl } from '../net/protocol';
@@ -14,6 +15,7 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
   const tags = new Map<string, HTMLElement>();
   const heading = h('h2', { class: 'count-title' });
 
+  let firstDraw = true;
   function players(v: View) {
     for (const [id, el] of tags) if (!v.players.some((p) => p.id === id)) { el.remove(); tags.delete(id); }
     for (const p of v.players) {
@@ -27,8 +29,11 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
       el.querySelector('.x')?.setAttribute('aria-label', `Ta bort ${p.name}`);
       tags.set(p.id, el);
       list.append(el);
-      requestAnimationFrame(() => el.classList.add('land'));
+      if (!firstDraw) sfx.join();
+      el.classList.add('land');
+      el.style.setProperty('--tilt', `${((tags.size * 37) % 7) - 3}deg`);
     }
+    firstDraw = false;
     heading.textContent = v.players.length === 1 ? 'Väntar på spelare' : `${v.players.length} spelare är med`;
   }
 
@@ -124,7 +129,7 @@ export function lobbyScreen(ctx: Ctx, first: View): Screen {
         step = wifi ? 1 : 2;
         drawPoster(cur.code);
         wifiPanel.open = false;
-        poster.scrollIntoView({ behavior: 'smooth' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     },
       h('label', { for: 'ssid', class: 'label' }, 'Wifi-namn'), ssid,

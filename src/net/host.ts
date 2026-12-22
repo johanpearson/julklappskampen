@@ -88,7 +88,9 @@ export class HostSession extends Session {
     this.timers.forEach(clearInterval);
     document.removeEventListener('visibilitychange', this.wake);
     window.removeEventListener('online', this.wake);
-    this.peer?.destroy();
+    for (const l of this.links) this.post(l, { t: 'no', reason: 'ended' });
+    const p = this.peer;
+    window.setTimeout(() => p?.destroy(), 400); // låt beskedet hinna fram
     drop('host');
   }
 

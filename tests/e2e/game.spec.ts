@@ -32,5 +32,9 @@ test('en spelledare och tre gäster spelar en hel omgång', async ({ browser }) 
   const first = host.page.locator('.order-row').first();
   await first.click();
   await expect(guests[0].page.locator('.order-row').first()).toHaveClass(/done/);
+  // Avslutar spelledaren får gästerna besked i stället för att leta i evighet.
+  await host.page.getByRole('button', { name: 'Avsluta spelet' }).click();
+  await host.page.getByRole('button', { name: 'Säker? Tryck igen' }).click();
+  await expect(guests[0].page.getByText('Spelledaren har avslutat spelet')).toBeVisible();
   await close(...all);
 });
